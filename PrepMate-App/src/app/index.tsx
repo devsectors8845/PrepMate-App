@@ -1,17 +1,13 @@
-import { Text, View } from "react-native";
-import { colors } from "@/constants/colors";
+import React, { useState } from "react";
+import SplashScreen from "../screens/SplashScreen.js";
+import HomeScreen from "../screens/HomeScreen.js";
 
 export default function Index() {
-  return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: colors.background,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      <Text style={{ color: colors.textPrimary, fontSize: 24 }}>PrepMate</Text>
-    </View>
+  const [ready, setReady] = useState(false);
+
+  return ready ? (
+    <HomeScreen />
+  ) : (
+    <SplashScreen onFinish={() => setReady(true)} />
   );
 }
