@@ -1,0 +1,267 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { Stack, router, useLocalSearchParams } from "expo-router";
+import { get, push, ref, set } from "firebase/database";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { auth, rtdb } from "../../firebaseConfig";
+
+type Claim = { value: string; evidence?: string; confidence?: string };
+type JobRecord = {
+  description?: string;
+  title?: string;
+  company?: string;
+  location?: string;
+  requiredSkills?: string[];
+  responsibilities?: string[];
+  flags?: Record<string, unknown>;
+};
+type ResumeMetadata = { extracted?: { skills?: Claim[] } };
+type Profile = { role?: string; experience?: string; skills?: string[]; history?: string };
+type SourceSkill = { name: string; source: string; evidence: string };
+type State = "analyzing" | "ready" | "incomplete" | "no-cv" | "no-job" | "error";
+
+function normalize(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export default function JobMatchAnalysisScreen() {
+  const { jobId } = useLocalSearchParams<{ jobId?: string }>();
+  const uid = auth.currentUser?.uid;
+  const [state, setState] = useState<State>("analyzing");
+  const [job, setJob] = useState<JobRecord | null>(null);
+  const [profile, setProfile] = useState<Profile>({});
+  const [resumeMetadata, setResumeMetadata] = useState<ResumeMetadata | null>(null);
+  const [resumeId, setResumeId] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (!uid || !jobId) { if (active) setState("no-job"); return; }
+      try {
+        const [jobSnapshot, latestResumeSnapshot, profileJson] = await Promise.all([
+          get(ref(rtdb, `users/${uid}/jobDescriptions/${jobId}`)),
+          get(ref(rtdb, `users/${uid}/latestResumeId`)),
+          AsyncStorage.getItem("prepmate.profile.v1"),
+        ]);
+        if (!active) return;
+        if (!jobSnapshot.exists()) { setState("no-job"); return; }
+        const jobData = jobSnapshot.val() as JobRecord;
+        setJob(jobData);
+        let profileData: Profile = {};
+        if (profileJson) {
+          try { profileData = JSON.parse(profileJson) as Profile; } catch { profileData = {}; }
+        }
+        setProfile(profileData);
+        const currentResumeId = latestResumeSnapshot.val() as string | null;
+        let resumeData: ResumeMetadata | null = null;
+        if (currentResumeId) {
+          setResumeId(currentResumeId);
+          const metadataSnapshot = await get(ref(rtdb, `users/${uid}/resumes/${currentResumeId}/metadata`));
+          if (metadataSnapshot.exists()) {
+            resumeData = metadataSnapshot.val() as ResumeMetadata;
+            setResumeMetadata(resumeData);
+          }
+        }
+        const hasStructuredSkills = Boolean(
+          (jobData.requiredSkills?.length ?? 0) > 0 &&
+          ((profileData.skills?.length ?? 0) > 0 || (resumeData?.extracted?.skills?.length ?? 0) > 0),
+        );
+        setState(!currentResumeId ? "no-cv" : hasStructuredSkills ? "ready" : "incomplete");
+      } catch {
+        if (active) setState("error");
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [jobId, uid]);
+
+  const sourceSkills = useMemo<SourceSkill[]>(() => {
+    const cvSkills = resumeMetadata?.extracted?.skills ?? [];
+    return [
+      ...cvSkills.map((item) => ({ name: item.value, source: "Uploaded CV", evidence: item.evidence || "CV extraction" })),
+      ...(profile.skills ?? []).map((name) => ({ name, source: "Career profile", evidence: `Profile skill: ${name}` })),
+    ];
+  }, [profile.skills, resumeMetadata]);
+
+  const required = job?.requiredSkills ?? [];
+  const skillsCompared = required.map((requirement) => {
+    const source = sourceSkills.find((skill) => normalize(skill.name) === normalize(requirement));
+    return { requirement, source };
+  });
+  const matched = skillsCompared.filter((item) => item.source);
+  const gaps = skillsCompared.filter((item) => !item.source);
+  const roleName = job?.title || "Target job";
+
+  const flagItem = async (text: string) => {
+    if (!uid || !jobId) return;
+    try {
+      const flagRef = push(ref(rtdb, `users/${uid}/jobDescriptions/${jobId}/flags`));
+      await set(flagRef, { text, ownerUid: uid, createdAt: Date.now() });
+      Alert.alert("Thanks for the feedback", "We’ve flagged this item for correction.");
+    } catch {
+      Alert.alert("Could not save feedback", "Please try again.");
+    }
+  };
+
+  const startDetails = () => router.push({
+    pathname: "/interview-setup",
+    params: { jobId: jobId ?? "", role: roleName === "Target job" ? profile.role || "" : roleName },
+  });
+
+  const handlePrimary = () => {
+    if (state === "no-job") {
+      router.replace("/job-description" as never);
+      return;
+    }
+    if (state === "error") {
+      router.replace("/home" as never);
+      return;
+    }
+    startDetails();
+  };
+
+  const stateText: Record<State, { title: string; detail: string; color: string }> = {
+    analyzing: { title: "Comparing supplied details", detail: "Checking structured profile facts against the job description.", color: "#39C7E8" },
+    ready: { title: "Structured comparison ready", detail: "This review is based on explicit job skills and the facts in your profile/CV.", color: "#28D8B2" },
+    incomplete: { title: "Low-confidence comparison", detail: "Some structured skills or CV facts are missing. No match score is shown.", color: "#F0BA62" },
+    "no-cv": { title: "No CV found", detail: "Upload a CV to compare it with this job. You can still continue to interview setup.", color: "#F0BA62" },
+    "no-job": { title: "No job description found", detail: "Add a job description before viewing match insights.", color: "#F0BA62" },
+    error: { title: "Could not load comparison", detail: "Check your connection and try again.", color: "#FF758A" },
+  };
+  const banner = stateText[state];
+
+  return (
+    <SafeAreaView style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <View style={styles.header}>
+        <Pressable onPress={() => router.back()} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Go back">
+          <MaterialCommunityIcons name="chevron-left" size={27} color="#FFFFFF" />
+        </Pressable>
+        <Text style={styles.headerTitle}>Job Match Insight</Text>
+        <View style={styles.headerButton} />
+      </View>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={[styles.statusBanner, { borderColor: `${banner.color}55` }]}>
+          {state === "analyzing" ? <ActivityIndicator color={banner.color} size="small" /> : <View style={[styles.dot, { backgroundColor: banner.color }]} />}
+          <View style={styles.bannerCopy}>
+            <Text style={[styles.bannerTitle, { color: banner.color }]}>{banner.title}</Text>
+            <Text style={styles.bannerDetail}>{banner.detail}</Text>
+          </View>
+        </View>
+
+        <View style={styles.jobCard}>
+          <Text style={styles.eyebrow}>TARGET ROLE</Text>
+          <Text style={styles.jobTitle}>{roleName}</Text>
+          {(job?.company || job?.location) ? <Text style={styles.jobMeta}>{[job.company, job.location].filter(Boolean).join(" · ")}</Text> : <Text style={styles.jobMeta}>Company and location not provided</Text>}
+        </View>
+
+        <View style={styles.overview}>
+          <View style={[styles.ring, { borderColor: state === "ready" ? "#20D7AF" : "#51426F" }]}>
+            <MaterialCommunityIcons name={state === "ready" ? "check" : "chart-donut"} size={29} color={state === "ready" ? "#20D7AF" : "#C6A9FF"} />
+            <Text style={styles.ringLabel}>{state === "ready" ? "Reviewed" : "Partial"}</Text>
+          </View>
+          <Text style={styles.overviewTitle}>{matched.length} matched · {gaps.length} not found</Text>
+          <Text style={styles.overviewDetail}>No probability of getting hired is calculated.</Text>
+        </View>
+
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Matched skills</Text>
+          {matched.length ? (
+            <View style={styles.chips}>
+              {matched.map(({ requirement, source }) => <View key={requirement} style={styles.matchedChip}><Text style={styles.chipText}>{requirement}</Text></View>)}
+            </View>
+          ) : <Text style={styles.emptyText}>No exact matches from the structured facts supplied.</Text>}
+          {matched.map(({ requirement, source }) => (
+            <View key={`evidence-${requirement}`} style={styles.evidenceRow}>
+              <MaterialCommunityIcons name="check-circle" size={17} color="#29D6B0" />
+              <View style={styles.evidenceCopy}><Text style={styles.evidenceText}>{source?.evidence}</Text><Text style={styles.evidenceSource}>{source?.source} · job requirement: {requirement}</Text></View>
+              <Pressable onPress={() => void flagItem(requirement)} accessibilityRole="button"><Text style={styles.flagText}>Flag</Text></Pressable>
+            </View>
+          ))}
+        </View>
+
+        <View style={styles.gapCard}>
+          <Text style={styles.sectionTitle}>Not found in supplied materials</Text>
+          <Text style={styles.gapHint}>These items were not found in the CV/profile data we could compare. This does not prove you lack the skill.</Text>
+          {gaps.length ? gaps.map(({ requirement }) => (
+            <View key={requirement} style={styles.gapRow}>
+              <View style={styles.gapChip}><Text style={styles.chipText}>{requirement}</Text></View>
+              <Pressable onPress={() => void flagItem(requirement)} accessibilityRole="button"><Text style={styles.flagText}>Flag</Text></Pressable>
+            </View>
+          )) : <Text style={styles.emptyText}>{required.length ? "All listed requirements were found in supplied profile facts." : "No structured skill requirements were provided in the job description."}</Text>}
+        </View>
+
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Experience & responsibilities</Text>
+          <Text style={styles.alignmentText}>Profile role: {profile.role || "Not provided"}</Text>
+          <Text style={styles.alignmentText}>Experience: {profile.experience || "Not provided"}</Text>
+          {job?.responsibilities?.length ? job.responsibilities.map((item, index) => <Text key={`${item}-${index}`} style={styles.responsibility}>• {item}</Text>) : <Text style={styles.emptyText}>No labeled responsibilities were extracted from the supplied job text.</Text>}
+          <Text style={styles.evidenceSource}>Alignment is shown as context only; it is not scored.</Text>
+        </View>
+
+        <View style={styles.prepCard}>
+          <Text style={styles.sectionTitle}>Preparation priorities</Text>
+          {gaps.length ? gaps.slice(0, 5).map(({ requirement }) => <Text key={requirement} style={styles.prepText}>• Prepare a concrete example for {requirement}.</Text>) : <Text style={styles.prepText}>• Prepare evidence-backed examples for the job responsibilities and skills listed above.</Text>}
+        </View>
+
+        <Pressable onPress={handlePrimary} style={styles.startButton} accessibilityRole="button">
+          <Text style={styles.startText}>{state === "no-job" ? "Add Job Description" : state === "error" ? "Back to Home" : state === "no-cv" ? "Continue to Interview Setup" : "Start Details"}</Text>
+          <MaterialCommunityIcons name="arrow-right" size={20} color="#FFFFFF" />
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: "#07061C" },
+  header: { minHeight: 52, paddingHorizontal: 18, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  headerButton: { width: 34, height: 42, justifyContent: "center" },
+  headerTitle: { flex: 1, color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
+  content: { paddingHorizontal: 18, paddingTop: 7, paddingBottom: 26, gap: 13 },
+  statusBanner: { flexDirection: "row", gap: 10, alignItems: "center", borderRadius: 14, borderWidth: 1, backgroundColor: "#101027", padding: 12 },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+  bannerCopy: { flex: 1 },
+  bannerTitle: { fontSize: 12, fontWeight: "700" },
+  bannerDetail: { color: "#C0BED2", fontSize: 10, lineHeight: 15, marginTop: 3 },
+  jobCard: { padding: 15, borderRadius: 16, backgroundColor: "#11102E" },
+  eyebrow: { color: "#AAA7C3", fontSize: 9, fontWeight: "700", letterSpacing: 1 },
+  jobTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "700", marginTop: 6 },
+  jobMeta: { color: "#B8B6CD", fontSize: 10, marginTop: 5 },
+  overview: { alignItems: "center", padding: 16, borderRadius: 17, backgroundColor: "#0E0E29" },
+  ring: { width: 100, height: 100, borderRadius: 50, borderWidth: 6, alignItems: "center", justifyContent: "center", gap: 2 },
+  ringLabel: { color: "#FFFFFF", fontSize: 10, fontWeight: "700" },
+  overviewTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "700", marginTop: 10 },
+  overviewDetail: { color: "#A6A4BD", fontSize: 9, textAlign: "center", marginTop: 4 },
+  sectionCard: { padding: 14, borderRadius: 16, backgroundColor: "#11102E" },
+  sectionTitle: { color: "#FFFFFF", fontSize: 13, fontWeight: "700", marginBottom: 8 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  matchedChip: { backgroundColor: "#125045", borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
+  gapChip: { backgroundColor: "#46213D", borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
+  chipText: { color: "#F5F2FF", fontSize: 10, fontWeight: "600" },
+  evidenceRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingTop: 10, marginTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#343251" },
+  evidenceCopy: { flex: 1 },
+  evidenceText: { color: "#E7E5F2", fontSize: 10, lineHeight: 15 },
+  evidenceSource: { color: "#9795AF", fontSize: 9, lineHeight: 14, marginTop: 4 },
+  flagText: { color: "#CBB3FF", fontSize: 9, fontWeight: "700", padding: 4 },
+  emptyText: { color: "#9B99B2", fontSize: 10, lineHeight: 15 },
+  gapCard: { padding: 14, borderRadius: 16, backgroundColor: "#1B112C" },
+  gapHint: { color: "#B7AFC7", fontSize: 9, lineHeight: 14, marginBottom: 7 },
+  gapRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingTop: 8, marginTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#42304E" },
+  alignmentText: { color: "#D7D5E7", fontSize: 10, marginTop: 5 },
+  responsibility: { color: "#D7D5E7", fontSize: 10, lineHeight: 15, marginTop: 6 },
+  prepCard: { padding: 14, borderRadius: 16, backgroundColor: "#15112F" },
+  prepText: { color: "#DDD7F1", fontSize: 10, lineHeight: 16, marginTop: 4 },
+  startButton: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: "#5922F5" },
+  startText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+});
