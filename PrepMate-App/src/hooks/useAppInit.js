@@ -26,7 +26,7 @@ export default function useAppInit() {
 
       const token = await timeout(services.getToken()); // secure storage
       if (!token) {
-        return go((await services.hasLoggedInBefore()) ? "Login" : "Welcome");
+        return go("Welcome");
       }
       const user = await timeout(services.refreshSession(token));
       go(user.profileComplete ? "Home" : "CompleteProfile");

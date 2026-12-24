@@ -1,82 +1,148 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { signOut } from "firebase/auth";
+import { useEffect, useState } from "react";
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
 import { auth } from "../../firebaseConfig";
-import { BrandLockup } from "../components/IntroFlow";
 import { useAppTheme } from "../theme/AppTheme";
 
-type Profile = { name?: string; role?: string; industry?: string; experience?: string };
+type Profile = { name?: string; email?: string };
+type MenuItem = { title: string; icon: keyof typeof MaterialCommunityIcons.glyphMap };
+
+const menuItems: MenuItem[] = [
+  { title: "My Profile", icon: "account-outline" },
+  { title: "Subscription", icon: "card-account-details-outline" },
+  { title: "Notifications", icon: "bell-outline" },
+  { title: "Appearance", icon: "palette-outline" },
+  { title: "Help & Support", icon: "help-circle-outline" },
+  { title: "About App", icon: "information-outline" },
+];
+
+const tabs: { label: string; icon: keyof typeof Ionicons.glyphMap; path: string }[] = [
+  { label: "Home", icon: "home", path: "/home" },
+  { label: "Practice", icon: "musical-notes-outline", path: "/profile-setup" },
+  { label: "Analytics", icon: "stats-chart", path: "/home" },
+  { label: "Resume", icon: "document-text-outline", path: "/resume" },
+  { label: "Profile", icon: "person-outline", path: "/profile" },
+];
+
 export default function ProfileScreen() {
   const { colors: c, mode, setMode } = useAppTheme();
   const [profile, setProfile] = useState<Profile>({});
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
-    AsyncStorage.getItem("prepmate.profile.v1").then((value) => {
-      if (value) setProfile(JSON.parse(value) as Profile);
+    void AsyncStorage.getItem("prepmate.profile.v1").then((saved) => {
+      if (saved) {
+        try { setProfile(JSON.parse(saved) as Profile); } catch { setProfile({}); }
+      }
     }).catch(() => undefined);
   }, []);
+
   const name = profile.name || auth.currentUser?.displayName || "PrepMate member";
-  const email = auth.currentUser?.email || "";
-  const initials = name.slice(0, 1).toUpperCase();
+  const email = auth.currentUser?.email || profile.email || "";
+  const avatarSource = auth.currentUser?.photoURL
+    ? { uri: auth.currentUser.photoURL }
+    : require("../../assets/images/coach-hero.png");
+
   const logout = async () => {
     if (busy) return;
     setBusy(true);
     try {
       await signOut(auth);
-      router.replace("/welcome" as any);
+      router.replace("/" as any);
     } finally {
       setBusy(false);
     }
   };
+
+  const openAccountMenu = () => Alert.alert("Account", "Manage your PrepMate account.", [
+    { text: "Cancel", style: "cancel" },
+    { text: busy ? "Signing out…" : "Sign Out", style: "destructive", onPress: () => { void logout(); } },
+  ]);
+
+  const onMenuPress = (title: string) => {
+    switch (title) {
+      case "My Profile": router.push("/profile-setup" as any); break;
+      case "Subscription": Alert.alert("Subscription", "Subscription management will be available soon."); break;
+      case "Notifications": Alert.alert("Notifications", "Notification preferences will be available soon."); break;
+      case "Appearance": setMode(mode === "dark" ? "light" : "dark"); break;
+      case "Help & Support": Alert.alert("Help & Support", "Contact the PrepMate team for help with your account."); break;
+      case "About App": Alert.alert("About PrepMate", "PrepMate · Career practice"); break;
+    }
+  };
+
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: c.background }]}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+    <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={["top", "left", "right"]}>
+      <StatusBar style="light" />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}><Text style={[styles.backText, { color: c.text }]}>‹</Text></Pressable>
-          <BrandLockup compact />
-          <View style={styles.back} />
-        </View>
-        <View style={[styles.identity, { backgroundColor: c.surface, borderColor: c.border }]}>
-          <View style={[styles.avatar, { backgroundColor: c.accent }]}><Text style={styles.avatarText}>{initials}</Text></View>
-          <Text style={[styles.name, { color: c.text }]}>{name}</Text>
-          <Text style={[styles.email, { color: c.muted }]}>{email}</Text>
-          {profile.role ? <Text style={[styles.role, { color: c.accent }]}>{profile.role}</Text> : null}
+          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back" style={styles.headerButton}>
+            <Ionicons name="arrow-back" size={21} color={c.text} />
+          </Pressable>
+          <Text style={[styles.headerLabel, { color: c.muted }]}>PROFILE</Text>
+          <Pressable onPress={openAccountMenu} accessibilityRole="button" accessibilityLabel="Account settings" style={styles.headerButton}>
+            <Ionicons name="settings-outline" size={20} color={c.text} />
+          </Pressable>
         </View>
 
-        <Text style={[styles.section, { color: c.muted }]}>CAREER</Text>
-        <Row icon="⌖" title="Career profile" detail={profile.role || "Add your target role"} colors={c} onPress={() => router.push("/profile-setup" as any)} />
-        <Text style={[styles.section, { color: c.muted }]}>PREFERENCES</Text>
-        <Row icon="◐" title="Appearance" detail={mode === "dark" ? "Dark theme" : "Light theme"} colors={c} onPress={() => setMode(mode === "dark" ? "light" : "dark")} />
-        <View style={[styles.note, { backgroundColor: c.surface, borderColor: c.border }]}>
-          <Text style={[styles.noteTitle, { color: c.text }]}>Account and privacy</Text>
-          <Text style={[styles.noteText, { color: c.muted }]}>Account export and deletion controls will be available when the secure account services are connected.</Text>
+        <View style={styles.identity}>
+          <View style={styles.avatarHalo}>
+            <Image source={avatarSource} style={styles.avatarImage} resizeMode="cover" />
+          </View>
+          <Text numberOfLines={1} style={[styles.name, { color: c.text }]}>{name}</Text>
+          <Text numberOfLines={1} style={[styles.email, { color: c.muted }]}>{email}</Text>
         </View>
-        <Pressable disabled={busy} onPress={() => { void logout(); }} accessibilityRole="button" style={[styles.logout, { borderColor: c.border, opacity: busy ? 0.65 : 1 }]}>
-          <Text style={styles.logoutText}>{busy ? "Signing out…" : "Sign Out"}</Text>
-        </Pressable>
-        <Text style={[styles.version, { color: c.muted }]}>PrepMate · Career practice</Text>
+
+        <View style={styles.menu}>
+          {menuItems.map((item) => (
+            <Pressable key={item.title} onPress={() => onMenuPress(item.title)} accessibilityRole="button" style={({ pressed }) => [styles.menuRow, { backgroundColor: c.surface, borderColor: c.border, opacity: pressed ? 0.8 : 1 }]}>
+              <View style={[styles.menuIcon, { backgroundColor: c.border }]}>
+                <MaterialCommunityIcons name={item.icon} size={19} color={c.text} />
+              </View>
+              <Text style={[styles.menuTitle, { color: c.text }]}>{item.title}</Text>
+              {item.title === "Appearance" ? <Text style={[styles.modeLabel, { color: c.muted }]}>{mode === "dark" ? "Dark" : "Light"}</Text> : null}
+              <Ionicons name="chevron-forward" size={17} color={c.muted} />
+            </Pressable>
+          ))}
+        </View>
       </ScrollView>
+
+      <View style={[styles.tabBar, { backgroundColor: c.background, borderTopColor: c.border }]}>
+        {tabs.map((tab) => {
+          const active = tab.label === "Profile";
+          return (
+            <Pressable key={tab.label} onPress={() => { if (!active) router.push(tab.path as any); }} accessibilityRole="button" accessibilityLabel={tab.label} style={styles.tab}>
+              <Ionicons name={tab.icon} size={19} color={active ? c.accent : c.muted} />
+              <Text style={[styles.tabLabel, { color: active ? c.accent : c.muted }]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </SafeAreaView>
   );
 }
 
-function Row({ icon, title, detail, colors, onPress }: { icon: string; title: string; detail: string; colors: { text: string; muted: string; surface: string; border: string; accent: string }; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={[styles.rowIcon, { backgroundColor: colors.border }]}><Text style={[styles.iconText, { color: colors.accent }]}>{icon}</Text></View>
-      <View style={styles.rowCopy}><Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text><Text style={[styles.rowDetail, { color: colors.muted }]}>{detail}</Text></View>
-      <Text style={[styles.chevron, { color: colors.muted }]}>›</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  root: { flex: 1 }, scroll: { paddingHorizontal: 22, paddingBottom: 24 },
-  header: { height: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, back: { width: 38, height: 40, justifyContent: "center" }, backText: { fontSize: 34, lineHeight: 38, marginTop: -3 },
-  identity: { borderWidth: 1, borderRadius: 20, alignItems: "center", padding: 20, marginTop: 15 }, avatar: { width: 64, height: 64, borderRadius: 22, alignItems: "center", justifyContent: "center" }, avatarText: { color: "#FFFFFF", fontSize: 25, fontWeight: "700" }, name: { fontSize: 17, fontWeight: "700", marginTop: 12 }, email: { fontSize: 11, marginTop: 4 }, role: { fontSize: 11, fontWeight: "600", marginTop: 8 },
-  section: { fontSize: 9, letterSpacing: 1.2, fontWeight: "800", marginTop: 21, marginBottom: 8 }, row: { borderWidth: 1, minHeight: 62, borderRadius: 15, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 8 }, rowIcon: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" }, iconText: { fontSize: 16, fontWeight: "700" }, rowCopy: { flex: 1 }, rowTitle: { fontSize: 12, fontWeight: "700" }, rowDetail: { fontSize: 10, marginTop: 3 }, chevron: { fontSize: 22, marginRight: 4 },
-  note: { borderWidth: 1, borderRadius: 15, padding: 14, marginTop: 9 }, noteTitle: { fontSize: 12, fontWeight: "700" }, noteText: { fontSize: 10, lineHeight: 15, marginTop: 5 }, logout: { borderWidth: 1, minHeight: 46, borderRadius: 14, alignItems: "center", justifyContent: "center", marginTop: 17 }, logoutText: { color: "#FF858A", fontSize: 12, fontWeight: "700" }, version: { textAlign: "center", fontSize: 9, marginTop: 13 },
+  root: { flex: 1 },
+  scroll: { paddingHorizontal: 16, paddingBottom: 20, flexGrow: 1 },
+  header: { height: 46, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  headerButton: { width: 36, height: 40, alignItems: "center", justifyContent: "center" },
+  headerLabel: { fontSize: 10, letterSpacing: 2, fontWeight: "800" },
+  identity: { alignItems: "center", paddingTop: 13, paddingBottom: 20 },
+  avatarHalo: { width: 102, height: 102, borderRadius: 51, alignItems: "center", justifyContent: "center", backgroundColor: "#31116F", borderWidth: 2, borderColor: "#8B52FF", overflow: "hidden", shadowColor: "#773DFF", shadowOpacity: 0.55, shadowRadius: 18, shadowOffset: { width: 0, height: 0 }, elevation: 8 },
+  avatarImage: { width: 94, height: 94, borderRadius: 47 },
+  name: { fontSize: 19, fontWeight: "800", marginTop: 9 },
+  email: { fontSize: 12, marginTop: 3 },
+  menu: { gap: 7 },
+  menuRow: { borderWidth: 1, minHeight: 51, borderRadius: 12, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 10 },
+  menuIcon: { width: 31, height: 31, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  menuTitle: { flex: 1, fontSize: 12, fontWeight: "600" },
+  modeLabel: { fontSize: 10, marginRight: 3 },
+  tabBar: { minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-around", borderTopWidth: StyleSheet.hairlineWidth, paddingBottom: 4 },
+  tab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3, paddingVertical: 6 },
+  tabLabel: { fontSize: 9, fontWeight: "600" },
 });
