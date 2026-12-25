@@ -24,7 +24,7 @@ const menuItems: MenuItem[] = [
 const tabs: { label: string; icon: keyof typeof Ionicons.glyphMap; path: string }[] = [
   { label: "Home", icon: "home", path: "/home" },
   { label: "Practice", icon: "musical-notes-outline", path: "/profile-setup" },
-  { label: "Analytics", icon: "stats-chart", path: "/home" },
+  { label: "Analytics", icon: "stats-chart", path: "/analytics" },
   { label: "Resume", icon: "document-text-outline", path: "/resume" },
   { label: "Profile", icon: "person-outline", path: "/profile" },
 ];
@@ -66,11 +66,11 @@ export default function ProfileScreen() {
 
   const onMenuPress = (title: string) => {
     switch (title) {
-      case "My Profile": router.push("/profile-setup" as any); break;
-      case "Subscription": Alert.alert("Subscription", "Subscription management will be available soon."); break;
+      case "My Profile": router.push("/my-profile" as any); break;
+      case "Subscription": router.push("/subscription" as any); break;
       case "Notifications": Alert.alert("Notifications", "Notification preferences will be available soon."); break;
       case "Appearance": setMode(mode === "dark" ? "light" : "dark"); break;
-      case "Help & Support": Alert.alert("Help & Support", "Contact the PrepMate team for help with your account."); break;
+      case "Help & Support": router.push("/account-support" as any); break;
       case "About App": Alert.alert("About PrepMate", "PrepMate · Career practice"); break;
     }
   };

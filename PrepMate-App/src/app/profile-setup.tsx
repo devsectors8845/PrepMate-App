@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { updateProfile } from "firebase/auth";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -14,6 +14,7 @@ const LANGUAGES = ["English", "Urdu", "Arabic", "Other"];
 const INDUSTRIES = ["Technology", "Finance", "Healthcare", "Education", "Marketing", "Design", "Other"];
 
 export default function ProfileSetup() {
+  const { flow } = useLocalSearchParams<{ flow?: string }>();
   const { colors: c } = useAppTheme();
   const [name, setName] = useState(auth.currentUser?.displayName ?? "");
   const [role, setRole] = useState("");
@@ -57,7 +58,7 @@ export default function ProfileSetup() {
       if (auth.currentUser && name.trim()) {
         await updateProfile(auth.currentUser, { displayName: name.trim() });
       }
-      router.replace("/home" as any);
+      router.replace((flow === "practice" ? "/resume" : "/home") as any);
     } catch {
       setError("Your profile couldn’t be saved. Please try again.");
     } finally {
