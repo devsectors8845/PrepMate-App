@@ -31,13 +31,13 @@ const actions: { title: string; icon: ActionIcon; path: string }[] = [
     icon: "account-search-outline",
     path: "/job-description",
   },
-  { title: "View Reports", icon: "account-group", path: "/home" },
+  { title: "View Feedback", icon: "account-group", path: "/detailed-feedback" },
 ];
 
 const tabs: { label: string; icon: IconName; path: string }[] = [
   { label: "Home", icon: "home", path: "/home" },
   { label: "Practice", icon: "headset-outline", path: "/profile-setup" },
-  { label: "Analytics", icon: "stats-chart", path: "/home" },
+  { label: "Analytics", icon: "stats-chart", path: "/analytics" },
   { label: "Resume", icon: "document-text-outline", path: "/resume" },
   { label: "Profile", icon: "person-circle-outline", path: "/profile" },
 ];
@@ -94,7 +94,7 @@ export default function Home() {
         </View>
 
         <Pressable
-          onPress={() => go("/profile-setup")}
+          onPress={() => router.push({ pathname: "/profile-setup", params: { flow: "practice" } } as any)}
           accessibilityRole="button"
           style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
         >

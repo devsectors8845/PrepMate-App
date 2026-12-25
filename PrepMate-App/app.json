@@ -39,6 +39,13 @@
                                  "expo-font",
                                  "expo-status-bar",
                                  [
+                                     "expo-image-picker",
+                                     {
+                                         "photosPermission": "Allow PrepMate to access your photos so you can choose a profile picture.",
+                                         "microphonePermission": false
+                                     }
+                                 ],
+                                 [
                                      "expo-audio",
                                      {
                                          "microphonePermission":  "Allow PrepMate to use your microphone for interview practice and the microphone check."

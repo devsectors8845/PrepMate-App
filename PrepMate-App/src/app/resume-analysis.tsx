@@ -208,6 +208,10 @@ export default function ResumeAnalysisScreen() {
           <Text style={styles.reanalyzeText}>{status === "ready" ? "Re-analyze after replacing CV" : "Upload or replace CV"}</Text>
           <MaterialCommunityIcons name="arrow-right" size={19} color="#FFFFFF" />
         </Pressable>
+        <Pressable onPress={() => router.push("/job-description" as never)} style={styles.continueButton} accessibilityRole="button">
+          <Text style={styles.reanalyzeText}>Continue to Job Description</Text>
+          <MaterialCommunityIcons name="arrow-right" size={19} color="#FFFFFF" />
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -261,6 +265,7 @@ const styles = StyleSheet.create({
   suggestionCopy: { flex: 1 },
   suggestionText: { color: "#F1EDFF", fontSize: 11, lineHeight: 16 },
   suggestionMeta: { color: "#AAA4C0", fontSize: 9, lineHeight: 13, marginTop: 4 },
-  reanalyzeButton: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: "#5922F5" },
+  reanalyzeButton: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: "#242044", borderWidth: 1, borderColor: "#39345A" },
+  continueButton: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: "#5922F5" },
   reanalyzeText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
 });

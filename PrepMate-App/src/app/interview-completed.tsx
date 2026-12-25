@@ -2,10 +2,13 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect, useRef } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { auth } from "../../firebaseConfig";
+import { savePracticeSession } from "../services/analytics";
 
-type Params = { role?: string; duration?: string; answeredCount?: string; skippedCount?: string; reportStatus?: string; answersJson?: string; questionCount?: string; mode?: string; elapsed?: string; score?: string };
+type Params = { role?: string; type?: string; duration?: string; answeredCount?: string; skippedCount?: string; reportStatus?: string; answersJson?: string; questionCount?: string; mode?: string; elapsed?: string; score?: string; rubricVersion?: string };
 type ReportStatus = "finalizing" | "queued" | "ready" | "delayed" | "failed" | "partial";
 const statusCopy: Record<ReportStatus,string> = {finalizing:"Finalizing report",queued:"Report queued",ready:"Report ready",delayed:"Report delayed",failed:"Report unavailable",partial:"Partial report"};
 const confetti = [
@@ -23,7 +26,24 @@ export default function InterviewCompletedScreen() {
   const skipped = Number(params.skippedCount || 0);
   const status = (params.reportStatus || "queued") as ReportStatus;
   const score = params.score && Number.isFinite(Number(params.score)) ? Number(params.score) : null;
-  const openReport = () => router.push({pathname:"/interview-report" as never,params:{reportStatus:status,answeredCount:String(answered),answersJson:params.answersJson || "",role:params.role || "",score:params.score || ""}} as never);
+  const sessionId = useRef(`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || answered < 1) return;
+    void savePracticeSession(uid, {
+      id: sessionId.current,
+      completedAt: new Date().toISOString(),
+      role: params.role || "Interview practice",
+      mode: params.mode || "Text",
+      elapsedSeconds: Math.max(0, Number(params.elapsed) || 0),
+      answeredCount: answered,
+      skippedCount: skipped,
+      score,
+      rubricVersion: params.rubricVersion || null,
+      reportStatus: status,
+    }).catch(() => undefined);
+  }, [answered, params.elapsed, params.mode, params.role, params.rubricVersion, score, skipped, status]);
+  const openFeedback = () => router.push({pathname:"/detailed-feedback" as never,params:{reportStatus:status,answeredCount:String(answered),answersJson:params.answersJson || "",role:params.role || "",score:params.score || "",type:params.type || "",mode:params.mode || ""}} as never);
   if(!fontsLoaded && !fontError) return <View style={styles.root}/>;
   return <SafeAreaView style={styles.root}>
     <Stack.Screen options={{headerShown:false}}/><StatusBar style="light"/>
@@ -45,8 +65,8 @@ export default function InterviewCompletedScreen() {
         </View>
       </View>
       <View style={styles.actions}>
-        <Pressable onPress={openReport} disabled={answered < 1} style={[styles.primary,answered < 1 && styles.disabled]} accessibilityRole="button">
-          <Text style={styles.primaryText}>View Detailed Report →</Text>
+        <Pressable onPress={openFeedback} disabled={answered < 1} style={[styles.primary,answered < 1 && styles.disabled]} accessibilityRole="button">
+          <Text style={styles.primaryText}>View Feedback →</Text>
         </Pressable>
         <Pressable onPress={() => router.replace("/interview-setup" as never)} style={styles.practice} accessibilityRole="button"><Text style={styles.practiceText}>Practice Again</Text></Pressable>
         <Pressable onPress={() => router.replace("/home" as never)} style={styles.home} accessibilityRole="button"><Text style={styles.homeText}>Home</Text></Pressable>
