@@ -1,7 +1,8 @@
+import { safeBack } from "../navigation/safeBack";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { updateProfile } from "firebase/auth";
 import { useCallback, useState } from "react";
 import {
@@ -117,7 +118,7 @@ export default function MyProfileScreen() {
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
-            <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
+            <Pressable onPress={() => safeBack("/profile")} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
               <Ionicons name="arrow-back" size={21} color={c.text} />
             </Pressable>
             <View style={styles.heading}>

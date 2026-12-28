@@ -2,13 +2,15 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../firebaseConfig";
 import { savePracticeSession } from "../services/analytics";
+import { evaluateInterview, type InterviewResult } from "../services/ai";
 
-type Params = { role?: string; type?: string; duration?: string; answeredCount?: string; skippedCount?: string; reportStatus?: string; answersJson?: string; questionCount?: string; mode?: string; elapsed?: string; score?: string; rubricVersion?: string };
+type Params = { role?: string; type?: string; duration?: string; answeredCount?: string; skippedCount?: string; reportStatus?: string; answersJson?: string; questionCount?: string; mode?: string; elapsed?: string; score?: string; rubricVersion?: string; sessionId?: string };
+type SubmittedAnswer = { questionId: string; question: string; answer: string; skipped: boolean; category?: string };
 type ReportStatus = "finalizing" | "queued" | "ready" | "delayed" | "failed" | "partial";
 const statusCopy: Record<ReportStatus,string> = {finalizing:"Finalizing report",queued:"Report queued",ready:"Report ready",delayed:"Report delayed",failed:"Report unavailable",partial:"Partial report"};
 const confetti = [
@@ -22,16 +24,30 @@ const confetti = [
 export default function InterviewCompletedScreen() {
   const params = useLocalSearchParams<Params>();
   const [fontsLoaded,fontError] = useFonts({Inter_400Regular,Inter_600SemiBold,Inter_700Bold});
+  const [evaluation,setEvaluation] = useState<InterviewResult | null>(null);
+  const [evaluationStatus,setEvaluationStatus] = useState<ReportStatus>((params.reportStatus || "queued") as ReportStatus);
+  const startedEvaluation = useRef("");
+  const submitted = useMemo<SubmittedAnswer[]>(() => { try { const value=JSON.parse(params.answersJson || "[]") as unknown; return Array.isArray(value) ? value as SubmittedAnswer[] : []; } catch { return []; } },[params.answersJson]);
   const answered = Number(params.answeredCount || 0);
   const skipped = Number(params.skippedCount || 0);
-  const status = (params.reportStatus || "queued") as ReportStatus;
-  const score = params.score && Number.isFinite(Number(params.score)) ? Number(params.score) : null;
-  const sessionId = useRef(`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const status = evaluationStatus;
+  const score = evaluation?.overallScore ?? (params.score && Number.isFinite(Number(params.score)) ? Number(params.score) : null);
+  const sessionId = useRef("");
   useEffect(() => {
+    const interviewId = params.sessionId;
+    if (!interviewId || !submitted.length || startedEvaluation.current === interviewId) return;
+    startedEvaluation.current = interviewId;
+    setEvaluationStatus("finalizing");
+    void evaluateInterview({ sessionId: interviewId, answers: submitted.map(({ questionId, answer, skipped }) => ({ questionId, answer, skipped })), allowGroq: false })
+      .then((result) => { setEvaluation(result); setEvaluationStatus("ready"); })
+      .catch(() => setEvaluationStatus("failed"));
+  }, [params.sessionId, submitted]);
+  useEffect(() => {
+    if (!sessionId.current) sessionId.current = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const uid = auth.currentUser?.uid;
     if (!uid || answered < 1) return;
     void savePracticeSession(uid, {
-      id: sessionId.current,
+      id: params.sessionId || sessionId.current,
       completedAt: new Date().toISOString(),
       role: params.role || "Interview practice",
       mode: params.mode || "Text",
@@ -42,8 +58,14 @@ export default function InterviewCompletedScreen() {
       rubricVersion: params.rubricVersion || null,
       reportStatus: status,
     }).catch(() => undefined);
-  }, [answered, params.elapsed, params.mode, params.role, params.rubricVersion, score, skipped, status]);
-  const openFeedback = () => router.push({pathname:"/detailed-feedback" as never,params:{reportStatus:status,answeredCount:String(answered),answersJson:params.answersJson || "",role:params.role || "",score:params.score || "",type:params.type || "",mode:params.mode || ""}} as never);
+  }, [answered, params.elapsed, params.mode, params.role, params.rubricVersion, params.sessionId, score, skipped, status]);
+  const openFeedback = () => {
+    const reviewEntries = submitted.map((entry) => {
+      const result = evaluation?.answers.find((item) => item.questionId === entry.questionId);
+      return { ...entry, feedback: result ? `${result.score}/10 · ${result.explanation}` : "", strengths: result?.positivePoints || [], improvements: [...(result?.improvements || []), ...(result?.missingConcepts || []).map((item) => `Missing concept: ${item}`)], strongerAnswer: result?.strongerAnswer || "" };
+    });
+    router.push({pathname:"/interview-report" as never,params:{reportStatus:status,answeredCount:String(answered),answersJson:JSON.stringify(reviewEntries),reportJson:evaluation ? JSON.stringify(evaluation) : "",sessionId:params.sessionId || "",role:params.role || "",score:score === null ? "" : String(score),type:params.type || "",mode:params.mode || ""}} as never);
+  };
   if(!fontsLoaded && !fontError) return <View style={styles.root}/>;
   return <SafeAreaView style={styles.root}>
     <Stack.Screen options={{headerShown:false}}/><StatusBar style="light"/>

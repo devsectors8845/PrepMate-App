@@ -1,7 +1,10 @@
-import { useState } from "react";
+import { safeBack } from "../navigation/safeBack";
+import { useEffect, useState } from "react";
+import type { ImageRef } from "expo-image";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import { IntroFlow } from "../components/IntroFlow";
+import { preloadOnboardingImages } from "../components/onboardingImages";
 
 const steps = [
   {
@@ -23,6 +26,11 @@ const steps = [
 
 export default function Onboarding() {
   const [step, setStep] = useState(0);
+  const [images, setImages] = useState<ImageRef[] | null>(null);
+
+  useEffect(() => {
+    void preloadOnboardingImages().then(setImages);
+  }, []);
   const finish = async () => {
     await AsyncStorage.setItem("interviewpilot.onboarding.complete", "true").catch(() => undefined);
     router.replace("/signup" as any);
@@ -30,11 +38,12 @@ export default function Onboarding() {
   return (
     <IntroFlow
       {...steps[step]}
+      image={images?.[step] ?? steps[step].image}
       step={step + 1}
       buttonLabel={step === steps.length - 1 ? "Get Started" : "Next"}
       onNext={() => { if (step === steps.length - 1) void finish(); else setStep(step + 1); }}
       onSkip={() => { void finish(); }}
-      onBack={() => { if (step > 0) setStep(step - 1); else router.back(); }}
+      onBack={() => { if (step > 0) setStep(step - 1); else safeBack("/welcome"); }}
     />
   );
 }

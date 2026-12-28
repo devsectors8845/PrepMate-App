@@ -1,28 +1,54 @@
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type Params = {role?:string;type?:string;difficulty?:string;duration?:string;language?:string;questionNo?:string;total?:string;elapsed?:string;draft?:string;answersJson?:string;skippedCount?:string};
-type Entry = {question:string;answer:string;skipped:boolean};
-const questionFor = (number:number,role:string) => number === 2 ? "Why do you want to work at this company?" : number === 1 ? `Tell me about your experience with ${role}.` : "Can you share a relevant example from your experience?";
+type Params = {role?:string;type?:string;difficulty?:string;duration?:string;language?:string;questionNo?:string;total?:string;elapsed?:string;draft?:string;answersJson?:string;skippedCount?:string;sessionId?:string;questionsJson?:string};
+type InterviewQuestion = {id:string;question:string;category:string;difficulty:string;timeLimitSeconds:number};
+type Entry = {questionId:string;question:string;answer:string;skipped:boolean};
 export default function InterviewTextScreen() {
   const params = useLocalSearchParams<Params>();
   const [fontsLoaded,fontError] = useFonts({Inter_400Regular,Inter_600SemiBold,Inter_700Bold});
-  const [questionNo,setQuestionNo] = useState(Number(params.questionNo || 2));
+  const questions = (() => { try { const parsed=JSON.parse(params.questionsJson || "[]") as unknown; return Array.isArray(parsed) ? parsed as InterviewQuestion[] : []; } catch { return []; } })();
+  const [questionNo,setQuestionNo] = useState(Number(params.questionNo || 1));
   const [answer,setAnswer] = useState(params.draft || "");
   const [entries,setEntries] = useState<Entry[]>(() => { try { const parsed = JSON.parse(params.answersJson || "" ) as unknown; return Array.isArray(parsed) ? parsed as Entry[] : []; } catch { return []; } });
   const [skippedCount,setSkippedCount] = useState(Number(params.skippedCount || 0));
   const [showPrevious,setShowPrevious] = useState(false);
-  const total = Number(params.total || 8);
+  const [progressLoaded,setProgressLoaded] = useState(false);
+  const total = Number(params.total || questions.length || 0);
   const elapsed = Number(params.elapsed || 0);
   const role = params.role || "your target role";
-  const question = questionFor(questionNo,role);
-  const session = {role,type:params.type || "",difficulty:params.difficulty || "",duration:params.duration || "",language:params.language || "",total:String(total),questionNo:String(questionNo),elapsed:String(elapsed)};
+  const currentQuestion = questions[questionNo - 1];
+  const question = currentQuestion?.question || "Interview questions are unavailable. Return to preparation and try again.";
+  const session = {role,type:params.type || "",difficulty:params.difficulty || "",duration:params.duration || "",language:params.language || "",total:String(total),questionNo:String(questionNo),elapsed:String(elapsed),sessionId:params.sessionId || "",questionsJson:params.questionsJson || ""};
+  const progressKey = `prepmate.interview.v1.${params.sessionId || "legacy"}`;
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem(progressKey).then((raw) => {
+      if (!active) return;
+      if (raw) {
+        try {
+          const saved = JSON.parse(raw) as { questionNo?:number; answer?:string; entries?:Entry[]; skippedCount?:number };
+          if (saved.questionNo) setQuestionNo(saved.questionNo);
+          if (typeof saved.answer === "string") setAnswer(saved.answer);
+          if (Array.isArray(saved.entries)) setEntries(saved.entries);
+          if (typeof saved.skippedCount === "number") setSkippedCount(saved.skippedCount);
+        } catch { /* Ignore an incomplete local draft. */ }
+      }
+      setProgressLoaded(true);
+    }).catch(() => { if (active) setProgressLoaded(true); });
+    return () => { active = false; };
+  },[progressKey]);
+  useEffect(() => {
+    if (!progressLoaded) return;
+    void AsyncStorage.setItem(progressKey,JSON.stringify({questionNo,answer,entries,skippedCount}));
+  },[answer,entries,progressKey,progressLoaded,questionNo,skippedCount]);
 
-  const finish = (nextEntries:Entry[],nextSkipped:number) => router.replace({pathname:"/interview-completed" as never,params:{...session,answeredCount:String(nextEntries.filter((item) => !item.skipped).length),skippedCount:String(nextSkipped),reportStatus:nextEntries.some((item) => !item.skipped) ? "queued" : "partial",answersJson:JSON.stringify(nextEntries),mode:"text"}} as never);
+  const finish = (nextEntries:Entry[],nextSkipped:number) => { void AsyncStorage.removeItem(progressKey); router.replace({pathname:"/interview-completed" as never,params:{...session,answeredCount:String(nextEntries.filter((item) => !item.skipped).length),skippedCount:String(nextSkipped),reportStatus:nextEntries.some((item) => !item.skipped) ? "queued" : "partial",answersJson:JSON.stringify(nextEntries),mode:"text"}} as never); };
   const pause = () => router.replace({pathname:"/interview-pause" as never,params:{...session,from:"text",draft:answer,answeredCount:String(entries.filter((item) => !item.skipped).length),skippedCount:String(skippedCount),answersJson:JSON.stringify(entries)}} as never);
   const end = () => Alert.alert("End interview?","Your current session will be finished.",[
     {text:"Keep practicing",style:"cancel"},
@@ -30,7 +56,7 @@ export default function InterviewTextScreen() {
   ]);
   const nextQuestion = (submit:boolean) => {
     if(submit && !answer.trim()){Alert.alert("Add your answer","Write an answer before submitting.");return;}
-    const nextEntries = [...entries,{question,answer:submit ? answer.trim() : "",skipped:!submit}];
+    const nextEntries = [...entries,{questionId:currentQuestion?.id || `q${questionNo}`,question,answer:submit ? answer.trim() : "",skipped:!submit}];
     const nextSkipped = skippedCount + (submit ? 0 : 1);
     setEntries(nextEntries);setSkippedCount(nextSkipped);setAnswer("");
     if(questionNo >= total){finish(nextEntries,nextSkipped);return;}
@@ -41,12 +67,12 @@ export default function InterviewTextScreen() {
     <Stack.Screen options={{headerShown:false}}/><StatusBar style="light"/>
     <View style={styles.topline}><Text style={styles.progress}>Question {questionNo} of {total}</Text><View style={styles.topActions}><Pressable onPress={pause}><Text style={styles.topLink}>Pause</Text></Pressable><Text style={styles.topDot}>·</Text><Pressable onPress={end}><Text style={styles.topLink}>End</Text></Pressable></View></View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.questionCard}><Text style={styles.eyebrow}>Interviewer</Text><Text style={styles.question}>{question}</Text></View>
+      <View style={styles.questionCard}><Text style={styles.eyebrow}>{currentQuestion?.category || "Interviewer"}</Text><Text style={styles.question}>{question}</Text></View>
       <View style={styles.answerCard}><TextInput value={answer} onChangeText={setAnswer} placeholder="Type your answer..." placeholderTextColor="#A3A1BC" multiline maxLength={1500} textAlignVertical="top" style={styles.input} accessibilityLabel="Type your interview answer"/><Text style={styles.counter}>{answer.length} / 1500</Text></View>
       <Pressable onPress={() => setShowPrevious((value) => !value)} style={styles.previousToggle}><Text style={styles.previousLabel}>{showPrevious ? "⌄" : "›"} Previous answers ({entries.filter((item) => !item.skipped).length})</Text></Pressable>
       {showPrevious ? <View style={styles.previousPanel}>{entries.filter((item) => !item.skipped).length ? entries.filter((item) => !item.skipped).map((item,index) => <View key={index} style={styles.previousItem}><Text style={styles.previousQuestion}>{item.question}</Text><Text style={styles.previousAnswer}>{item.answer}</Text></View>) : <Text style={styles.previousAnswer}>Your submitted answers will appear here.</Text>}</View> : null}
     </ScrollView>
-    <View style={styles.footer}><Pressable onPress={() => nextQuestion(true)} style={styles.submit}><Text style={styles.submitText}>Submit Answer</Text></Pressable><Pressable onPress={() => nextQuestion(false)} style={styles.skip}><Text style={styles.skipText}>Skip question</Text></Pressable><Text style={styles.note}>Skipped questions show in your report.</Text></View>
+    <View style={styles.footer}><Pressable onPress={() => nextQuestion(true)} disabled={!currentQuestion} style={[styles.submit,!currentQuestion && {opacity:0.5}]}><Text style={styles.submitText}>Submit Answer</Text></Pressable><Pressable onPress={() => nextQuestion(false)} disabled={!currentQuestion} style={styles.skip}><Text style={styles.skipText}>Skip question</Text></Pressable><Text style={styles.note}>Skipped questions show in your report.</Text></View>
   </SafeAreaView>;
 }
 const styles=StyleSheet.create({

@@ -1,3 +1,4 @@
+import { safeBack } from "../navigation/safeBack";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Stack, router, useLocalSearchParams } from "expo-router";
@@ -14,6 +15,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth, rtdb } from "../../firebaseConfig";
+import { analyzePreparation, type PreparedAnalysis } from "../services/ai";
 
 type Claim = { value: string; evidence?: string; confidence?: string };
 type JobRecord = {
@@ -34,6 +36,16 @@ function normalize(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), milliseconds);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
 export default function JobMatchAnalysisScreen() {
   const { jobId } = useLocalSearchParams<{ jobId?: string }>();
   const uid = auth.currentUser?.uid;
@@ -41,18 +53,22 @@ export default function JobMatchAnalysisScreen() {
   const [job, setJob] = useState<JobRecord | null>(null);
   const [profile, setProfile] = useState<Profile>({});
   const [resumeMetadata, setResumeMetadata] = useState<ResumeMetadata | null>(null);
-  const [resumeId, setResumeId] = useState("");
+  const [analysis, setAnalysis] = useState<PreparedAnalysis | null>(null);
+  const [analysisError, setAnalysisError] = useState("");
+  const [analysisStage, setAnalysisStage] = useState("Loading your saved CV and job description…");
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       if (!uid || !jobId) { if (active) setState("no-job"); return; }
       try {
-        const [jobSnapshot, latestResumeSnapshot, profileJson] = await Promise.all([
+        setAnalysisStage("Loading your saved CV and job description…");
+        const [jobSnapshot, latestResumeSnapshot, profileJson] = await withTimeout(Promise.all([
           get(ref(rtdb, `users/${uid}/jobDescriptions/${jobId}`)),
           get(ref(rtdb, `users/${uid}/latestResumeId`)),
           AsyncStorage.getItem("prepmate.profile.v1"),
-        ]);
+        ]), 25_000, "Loading your CV and job description timed out. Check Firebase Database access and retry.");
         if (!active) return;
         if (!jobSnapshot.exists()) { setState("no-job"); return; }
         const jobData = jobSnapshot.val() as JobRecord;
@@ -65,25 +81,34 @@ export default function JobMatchAnalysisScreen() {
         const currentResumeId = latestResumeSnapshot.val() as string | null;
         let resumeData: ResumeMetadata | null = null;
         if (currentResumeId) {
-          setResumeId(currentResumeId);
-          const metadataSnapshot = await get(ref(rtdb, `users/${uid}/resumes/${currentResumeId}/metadata`));
+          const metadataSnapshot = await withTimeout(get(ref(rtdb, `users/${uid}/resumes/${currentResumeId}/metadata`)), 20_000, "Loading your saved CV timed out. Check Firebase Database access and retry.");
           if (metadataSnapshot.exists()) {
             resumeData = metadataSnapshot.val() as ResumeMetadata;
             setResumeMetadata(resumeData);
           }
         }
-        const hasStructuredSkills = Boolean(
-          (jobData.requiredSkills?.length ?? 0) > 0 &&
-          ((profileData.skills?.length ?? 0) > 0 || (resumeData?.extracted?.skills?.length ?? 0) > 0),
-        );
-        setState(!currentResumeId ? "no-cv" : hasStructuredSkills ? "ready" : "incomplete");
-      } catch {
-        if (active) setState("error");
+        if (!currentResumeId) { setState("no-cv"); return; }
+        setAnalysisStage("Sending the saved CV facts and job description to Gemini…");
+        const prepared = await withTimeout(analyzePreparation({ resumeId: currentResumeId, jobId }), 125_000, "Gemini comparison timed out after two minutes. Check the backend terminal for the request status, then retry.");
+        if (!active) return;
+        setAnalysis(prepared);
+        setResumeMetadata({ ...resumeData, extracted: prepared.resume as ResumeMetadata["extracted"] });
+        setJob({ ...jobData, title: prepared.job.title, requiredSkills: prepared.job.requiredSkills, responsibilities: prepared.job.responsibilities });
+        setState("ready");
+      } catch (error) {
+        if (active) {
+          const message = error instanceof Error ? error.message : "Check your connection and try again.";
+          const normalized = message.toLowerCase();
+          setAnalysisError(normalized.includes("404") || normalized.includes("not-found") || normalized.includes("does not exist") || (normalized.includes("function") && normalized.includes("not found"))
+            ? "The backend returned 404. Confirm analyzePreparation is deployed in us-central1 and that this signed-in account has both the CV and job records. Restart or rebuild the app after updating it, then retry."
+            : message);
+          setState("error");
+        }
       }
     };
     void load();
     return () => { active = false; };
-  }, [jobId, uid]);
+  }, [jobId, retryKey, uid]);
 
   const sourceSkills = useMemo<SourceSkill[]>(() => {
     const cvSkills = resumeMetadata?.extracted?.skills ?? [];
@@ -98,8 +123,8 @@ export default function JobMatchAnalysisScreen() {
     const source = sourceSkills.find((skill) => normalize(skill.name) === normalize(requirement));
     return { requirement, source };
   });
-  const matched = skillsCompared.filter((item) => item.source);
-  const gaps = skillsCompared.filter((item) => !item.source);
+  const matched = analysis?.match.matchingSkills.map((requirement) => ({ requirement, source: sourceSkills.find((skill) => normalize(skill.name) === normalize(requirement)) })) ?? skillsCompared.filter((item) => item.source);
+  const gaps = analysis?.match.missingSkills.map((requirement) => ({ requirement, source: undefined })) ?? skillsCompared.filter((item) => !item.source);
   const roleName = job?.title || "Target job";
 
   const flagItem = async (text: string) => {
@@ -124,19 +149,21 @@ export default function JobMatchAnalysisScreen() {
       return;
     }
     if (state === "error") {
-      router.replace("/home" as never);
+      setAnalysisError("");
+      setState("analyzing");
+      setRetryKey((value) => value + 1);
       return;
     }
     startDetails();
   };
 
   const stateText: Record<State, { title: string; detail: string; color: string }> = {
-    analyzing: { title: "Comparing supplied details", detail: "Checking structured profile facts against the job description.", color: "#39C7E8" },
-    ready: { title: "Structured comparison ready", detail: "This review is based on explicit job skills and the facts in your profile/CV.", color: "#28D8B2" },
+    analyzing: { title: "Analyzing your preparation", detail: "Reviewing the CV and job description with Gemini. This may take a moment.", color: "#39C7E8" },
+    ready: { title: "AI comparison ready", detail: "Scores are practice estimates based on your CV and the supplied job description, not official ATS results.", color: "#28D8B2" },
     incomplete: { title: "Low-confidence comparison", detail: "Some structured skills or CV facts are missing. No match score is shown.", color: "#F0BA62" },
     "no-cv": { title: "No CV found", detail: "Upload a CV to compare it with this job. You can still continue to interview setup.", color: "#F0BA62" },
     "no-job": { title: "No job description found", detail: "Add a job description before viewing match insights.", color: "#F0BA62" },
-    error: { title: "Could not load comparison", detail: "Check your connection and try again.", color: "#FF758A" },
+    error: { title: "Could not load comparison", detail: analysisError || "Check your connection and try again.", color: "#FF758A" },
   };
   const banner = stateText[state];
 
@@ -144,7 +171,7 @@ export default function JobMatchAnalysisScreen() {
     <SafeAreaView style={styles.root}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => safeBack("/job-description")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Go back">
           <MaterialCommunityIcons name="chevron-left" size={27} color="#FFFFFF" />
         </Pressable>
         <Text style={styles.headerTitle}>Job Match Insight</Text>
@@ -155,7 +182,7 @@ export default function JobMatchAnalysisScreen() {
           {state === "analyzing" ? <ActivityIndicator color={banner.color} size="small" /> : <View style={[styles.dot, { backgroundColor: banner.color }]} />}
           <View style={styles.bannerCopy}>
             <Text style={[styles.bannerTitle, { color: banner.color }]}>{banner.title}</Text>
-            <Text style={styles.bannerDetail}>{banner.detail}</Text>
+            <Text style={styles.bannerDetail}>{state === "analyzing" ? analysisStage : banner.detail}</Text>
           </View>
         </View>
 
@@ -172,6 +199,7 @@ export default function JobMatchAnalysisScreen() {
           </View>
           <Text style={styles.overviewTitle}>{matched.length} matched · {gaps.length} not found</Text>
           <Text style={styles.overviewDetail}>No probability of getting hired is calculated.</Text>
+          {analysis ? <Text style={styles.overviewDetail}>Estimated match {analysis.match.overall}/100 · Technical {analysis.match.technical} · Experience {analysis.match.experience} · Education {analysis.match.education} · Keywords {analysis.match.keywordCoverage}</Text> : null}
         </View>
 
         <View style={styles.sectionCard}>
@@ -211,11 +239,13 @@ export default function JobMatchAnalysisScreen() {
 
         <View style={styles.prepCard}>
           <Text style={styles.sectionTitle}>Preparation priorities</Text>
-          {gaps.length ? gaps.slice(0, 5).map(({ requirement }) => <Text key={requirement} style={styles.prepText}>• Prepare a concrete example for {requirement}.</Text>) : <Text style={styles.prepText}>• Prepare evidence-backed examples for the job responsibilities and skills listed above.</Text>}
+          {analysis?.match.recommendations.length ? analysis.match.recommendations.map((item, index) => <Text key={`recommendation-${index}`} style={styles.prepText}>• {item}</Text>) : gaps.length ? gaps.slice(0, 5).map(({ requirement }) => <Text key={requirement} style={styles.prepText}>• Prepare a concrete example for {requirement}.</Text>) : <Text style={styles.prepText}>• Prepare evidence-backed examples for the job responsibilities and skills listed above.</Text>}
+          {analysis?.match.roadmap.map((item, index) => <Text key={`roadmap-${index}`} style={styles.prepText}>• {item}</Text>)}
+          {analysis ? <Text style={styles.evidenceSource}>{analysis.match.rubric}</Text> : null}
         </View>
 
         <Pressable onPress={handlePrimary} style={styles.startButton} accessibilityRole="button">
-          <Text style={styles.startText}>{state === "no-job" ? "Add Job Description" : state === "error" ? "Back to Home" : state === "no-cv" ? "Continue to Interview Setup" : "Start Details"}</Text>
+          <Text style={styles.startText}>{state === "no-job" ? "Add Job Description" : state === "error" ? "Retry Analysis" : state === "no-cv" ? "Continue to Interview Setup" : "Start Details"}</Text>
           <MaterialCommunityIcons name="arrow-right" size={20} color="#FFFFFF" />
         </Pressable>
       </ScrollView>

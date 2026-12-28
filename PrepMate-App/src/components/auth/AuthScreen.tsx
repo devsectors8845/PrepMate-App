@@ -128,7 +128,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
     }
   };
 
-  const goToProfileSetup = () => router.replace("/profile-setup" as any);
+  const goToHome = () => router.replace("/home" as any);
 
   const signInGoogle = () =>
     run(async () => {
@@ -155,7 +155,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
           GoogleAuthProvider.credential(idToken),
         );
       }
-      goToProfileSetup();
+      goToHome();
     });
 
   const signInApple = () =>
@@ -179,7 +179,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
         rawNonce,
       });
       await signInWithCredential(auth, credential);
-      goToProfileSetup();
+      goToHome();
     });
 
   const submit = () => {
@@ -206,7 +206,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
       } else {
         await signInWithEmailAndPassword(auth, cleanEmail, password);
       }
-      goToProfileSetup();
+      goToHome();
     });
   };
 
@@ -392,15 +392,27 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
 
 function Field({
   right,
+  onFocus,
+  onBlur,
   ...props
 }: TextInputProps & { right?: React.ReactNode }) {
+  const [focused, setFocused] = useState(false);
+
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, focused && styles.fieldFocused]}>
       <TextInput
         {...props}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         placeholderTextColor={COLORS.muted}
         accessibilityLabel={props.placeholder}
-        style={styles.input}
+        style={[styles.input, Platform.OS === "web" && styles.webInput]}
       />
       {right}
     </View>
@@ -441,6 +453,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 18,
   },
+  fieldFocused: { borderWidth: 1, borderColor: COLORS.accent },
   input: {
     flex: 1,
     height: "100%",
@@ -448,6 +461,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.text,
   },
+  webInput: { outlineWidth: 0 },
   forgotButton: { alignSelf: "flex-end", marginTop: 14 },
   forgot: { fontFamily: "Inter_600SemiBold", fontSize: 13, color: COLORS.link },
   error: {

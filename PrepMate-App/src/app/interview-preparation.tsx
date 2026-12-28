@@ -1,3 +1,4 @@
+import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import { File } from "expo-file-system";
@@ -5,8 +6,9 @@ import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, use
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { generateInterview } from "../services/ai";
 
 type Params = { role?: string; type?: string; difficulty?: string; duration?: string; mode?: string; language?: string; questionCount?: string; jobId?: string };
 const bars = [12, 20, 30, 22, 38, 26, 44, 25, 34, 20, 30, 16, 22, 12, 8];
@@ -16,6 +18,7 @@ export default function InterviewPreparationScreen() {
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_600SemiBold, Inter_700Bold });
   const [mode, setMode] = useState(params.mode === "Text" ? "Text" : "Voice");
   const [micState, setMicState] = useState<"idle" | "testing" | "passed" | "failed">("idle");
+  const [starting, setStarting] = useState(false);
   const heardVoice = useRef(false);
   const recorder = useAudioRecorder({ ...RecordingPresets.LOW_QUALITY, isMeteringEnabled: true, directory: "cache" });
   const recorderState = useAudioRecorderState(recorder, 150);
@@ -62,17 +65,32 @@ export default function InterviewPreparationScreen() {
   };
 
   const startInterview = () => {
+    if (starting) return;
     const nextRoute = mode === "Voice" ? "/interview-voice" : "/text-interview";
-    Alert.alert(
-      mode === "Voice" ? "Voice recording consent" : "Use of your answers",
-      mode === "Voice"
-        ? "Your voice answers will be captured for this interview and used to prepare feedback. The microphone test is temporary and is discarded. Do you agree to continue?"
-        : "Your typed answers will be used to prepare interview feedback. Do you agree to continue?",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "I agree", onPress: () => router.push({ pathname: nextRoute as never, params: { role, type: interviewType, difficulty, duration, mode, language, questionCount, jobId: params.jobId ?? "" } } as never) },
-      ],
-    );
+    const title = mode === "Voice" ? "AI and voice consent" : "AI interview consent";
+    const message = mode === "Voice"
+      ? "Gemini will receive your CV and job description to create questions. Each recording is sent to Google for transcription, then the audio is discarded. Transcripts are sent for feedback after the interview. The microphone test is temporary and discarded. Do you agree to continue?"
+      : "Gemini will receive your CV and job description to create questions. Your typed answers will be sent for feedback after the interview. Do you agree to continue?";
+    const begin = () => { void (async () => {
+      setStarting(true);
+      try {
+        const generated = await generateInterview({ role, type: interviewType, difficulty, duration, questionCount: Number(questionCount), jobId: params.jobId || undefined, allowGroq: false });
+        router.push({ pathname: nextRoute as never, params: { role, type: interviewType, difficulty, duration, mode, language, questionCount: String(generated.questions.length), jobId: params.jobId ?? "", sessionId: generated.sessionId, questionsJson: JSON.stringify(generated.questions) } } as never);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Please try again. Your preparation is saved.";
+        if (Platform.OS === "web" && typeof window !== "undefined") window.alert(`Could not start interview\n\n${detail}`);
+        else Alert.alert("Could not start interview", detail);
+      } finally { setStarting(false); }
+    })(); };
+
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm(`${title}\n\n${message}`)) begin();
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: "Cancel", style: "cancel" },
+      { text: "I agree", onPress: begin },
+    ]);
   };
 
   if (!fontsLoaded && !fontError) return <View style={styles.root} />;
@@ -82,7 +100,7 @@ export default function InterviewPreparationScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="light" />
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => safeBack("/interview-setup")} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
           <MaterialCommunityIcons name="arrow-left" size={25} color="#FFFFFF" />
         </Pressable>
         <Text style={styles.title}>Get Ready!</Text>
@@ -125,10 +143,11 @@ export default function InterviewPreparationScreen() {
         )}
       </ScrollView>
       <View style={styles.footer}>
-        <Pressable onPress={startInterview} disabled={mode === "Voice" && micState !== "passed"} style={({ pressed }) => [styles.primary, mode === "Voice" && micState !== "passed" && styles.disabled, pressed && styles.pressed]} accessibilityRole="button">
-          <Text style={styles.primaryText}>Start Interview →</Text>
+        {mode === "Voice" && micState !== "passed" ? <Text style={styles.testing}>Test your microphone before starting, or switch to Text mode.</Text> : null}
+        <Pressable onPress={startInterview} disabled={starting || (mode === "Voice" && micState !== "passed")} style={({ pressed }) => [styles.primary, (starting || (mode === "Voice" && micState !== "passed")) && styles.disabled, pressed && styles.pressed]} accessibilityRole="button">
+          <Text style={styles.primaryText}>{starting ? "Preparing questions…" : "Start Interview →"}</Text>
         </Pressable>
-        <Pressable onPress={() => router.back()} style={styles.editButton} accessibilityRole="button"><Text style={styles.editText}>Edit Setup</Text></Pressable>
+        <Pressable onPress={() => safeBack("/interview-setup")} style={styles.editButton} accessibilityRole="button"><Text style={styles.editText}>Edit Setup</Text></Pressable>
       </View>
     </SafeAreaView>
   );

@@ -1,11 +1,12 @@
+import { safeBack } from "../navigation/safeBack";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { auth } from "../../firebaseConfig";
-import { loadPracticeSessions, PracticeSession } from "../services/analytics";
+import { clearPracticeSessions, loadPracticeSessions, PracticeSession } from "../services/analytics";
 import { useAppTheme } from "../theme/AppTheme";
 
 type Range = "7d" | "30d" | "90d" | "all";
@@ -27,27 +28,29 @@ export default function AnalyticsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [signedIn, setSignedIn] = useState(Boolean(auth.currentUser?.uid));
+  const [now, setNow] = useState(0);
 
   useFocusEffect(useCallback(() => {
     let active = true;
+    const nowTimer = setTimeout(() => setNow(Date.now()), 0);
     const uid = auth.currentUser?.uid;
     setSignedIn(Boolean(uid));
     setLoading(true);
     setError(false);
-    if (!uid) { setSessions([]); setLoading(false); return () => { active = false; }; }
+    if (!uid) { setSessions([]); setLoading(false); return () => { active = false; clearTimeout(nowTimer); }; }
     void loadPracticeSessions(uid).then((items) => {
       if (active) setSessions(items.sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)));
     }).catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    return () => { active = false; clearTimeout(nowTimer); };
   }, []));
 
   const visibleSessions = useMemo(() => {
-    const start = range === "all" ? 0 : Date.now() - Number(range.replace("d", "")) * 24 * 60 * 60 * 1000;
+    const start = range === "all" ? 0 : now - Number(range.replace("d", "")) * 24 * 60 * 60 * 1000;
     return sessions.filter((session) => {
       const time = Date.parse(session.completedAt);
       return Number.isFinite(time) && time >= start && (historyFilter === "all" || (historyFilter === "scored" ? session.score !== null : session.score === null));
     });
-  }, [historyFilter, range, sessions]);
+  }, [historyFilter, now, range, sessions]);
 
   const scoreSessions = visibleSessions.filter((item) => typeof item.score === "number" && item.score >= 0 && item.score <= 100);
   const versions = new Set(scoreSessions.map((item) => item.rubricVersion).filter((value): value is string => Boolean(value)));
@@ -57,12 +60,20 @@ export default function AnalyticsScreen() {
   const averageTime = visibleSessions.length ? Math.round(visibleSessions.reduce((sum, item) => sum + item.elapsedSeconds, 0) / visibleSessions.length) : 0;
   const partialData = visibleSessions.some((item) => item.score === null || !item.rubricVersion);
   const filters: { key: HistoryFilter; label: string }[] = [{ key: "all", label: "All" }, { key: "scored", label: "Scored" }, { key: "unscored", label: "No score" }];
+  const confirmClearHistory = () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || !sessions.length) return;
+    Alert.alert("Delete interview history?", "This deletes your saved interview reports and progress from this account and device.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete history", style: "destructive", onPress: () => { void clearPracticeSessions(uid).then(() => setSessions([])).catch(() => Alert.alert("Could not delete history", "Please try again when you are connected.")); } },
+    ]);
+  };
 
   return <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={["top", "left", "right"]}>
     <StatusBar style="light" />
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}><Ionicons name="arrow-back" size={21} color={c.text} /></Pressable>
+        <Pressable onPress={() => safeBack("/home")} accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}><Ionicons name="arrow-back" size={21} color={c.text} /></Pressable>
         <View style={styles.heading}><Text style={[styles.title, { color: c.text }]}>Your Progress</Text><Text style={[styles.subtitle, { color: c.muted }]}>Small steps add up. Keep building your confidence.</Text></View>
         <View style={styles.back} />
       </View>
@@ -97,7 +108,7 @@ export default function AnalyticsScreen() {
 
         <View style={[styles.recommendation, { backgroundColor: c.accent }]}><View style={styles.recommendationTop}><Ionicons name="sparkles" size={17} color="#FFFFFF" /><Text style={styles.recommendationLabel}>NEXT PRACTICE</Text></View><Text style={styles.recommendationTitle}>Practice your target role again</Text><Text style={styles.recommendationBody}>Review your latest report, then repeat a session to build a useful, comparable progress history.</Text><Pressable onPress={() => router.push("/interview-setup" as any)} accessibilityRole="button" style={styles.recommendationButton}><Text style={[styles.recommendationButtonText, { color: c.accent }]}>Start practice</Text><Ionicons name="arrow-forward" size={15} color={c.accent} /></Pressable></View>
 
-        <View style={styles.historyHeading}><View><Text style={[styles.cardTitle, { color: c.text }]}>Session history</Text><Text style={[styles.cardSubtitle, { color: c.muted }]}>Only sessions saved on this signed-in device</Text></View><Ionicons name="time-outline" size={19} color={c.accent} /></View>
+        <View style={styles.historyHeading}><View><Text style={[styles.cardTitle, { color: c.text }]}>Session history</Text><Text style={[styles.cardSubtitle, { color: c.muted }]}>Saved to this device and your account</Text></View><Pressable disabled={!sessions.length} onPress={confirmClearHistory} accessibilityRole="button" accessibilityLabel="Delete all interview history" style={{ opacity: sessions.length ? 1 : 0.4 }}><Ionicons name="trash-outline" size={19} color={c.accent} /></Pressable></View>
         <View style={styles.filterRow}>{filters.map((filter) => <Pressable key={filter.key} onPress={() => setHistoryFilter(filter.key)} accessibilityRole="button" accessibilityState={{ selected: historyFilter === filter.key }} style={[styles.filter, { borderColor: historyFilter === filter.key ? c.accent : c.border, backgroundColor: historyFilter === filter.key ? c.elevated : c.surface }]}><Text style={[styles.filterText, { color: historyFilter === filter.key ? c.text : c.muted }]}>{filter.label}</Text></Pressable>)}</View>
         {visibleSessions.length ? visibleSessions.map((item) => <SessionRow key={item.id} session={item} colors={c} />) : <Text style={[styles.noHistory, { color: c.muted }]}>No sessions match this filter.</Text>}
       </> : null}
@@ -124,7 +135,7 @@ function ScoreChart({ sessions, colors: c }: { sessions: PracticeSession[]; colo
 }
 
 function SessionRow({ session, colors: c }: { session: PracticeSession; colors: { surface: string; border: string; accent: string; muted: string; text: string } }) {
-  return <View style={[styles.session, { backgroundColor: c.surface, borderColor: c.border }]}><View style={[styles.sessionIcon, { backgroundColor: c.border }]}><Ionicons name={session.mode.toLowerCase() === "voice" ? "mic-outline" : "chatbubble-ellipses-outline"} size={17} color={c.accent} /></View><View style={styles.sessionCopy}><Text numberOfLines={1} style={[styles.sessionRole, { color: c.text }]}>{session.role}</Text><Text style={[styles.sessionMeta, { color: c.muted }]}>{new Date(session.completedAt).toLocaleDateString()} · {session.mode} · {formatDuration(session.elapsedSeconds)}</Text></View><Text style={[styles.sessionScore, { color: session.score === null ? c.muted : c.accent }]}>{session.score === null ? "Pending" : `${session.score}%`}</Text></View>;
+  return <Pressable onPress={() => router.push({ pathname: "/interview-report" as never, params: { sessionId: session.id, role: session.role, reportStatus: session.score === null ? session.reportStatus : "ready", score: session.score === null ? "" : String(session.score) } } as never)} style={[styles.session, { backgroundColor: c.surface, borderColor: c.border }]} accessibilityRole="button" accessibilityLabel={`Open interview report for ${session.role}`}><View style={[styles.sessionIcon, { backgroundColor: c.border }]}><Ionicons name={session.mode.toLowerCase() === "voice" ? "mic-outline" : "chatbubble-ellipses-outline"} size={17} color={c.accent} /></View><View style={styles.sessionCopy}><Text numberOfLines={1} style={[styles.sessionRole, { color: c.text }]}>{session.role}</Text><Text style={[styles.sessionMeta, { color: c.muted }]}>{new Date(session.completedAt).toLocaleDateString()} · {session.mode} · {formatDuration(session.elapsedSeconds)}</Text></View><Text style={[styles.sessionScore, { color: session.score === null ? c.muted : c.accent }]}>{session.score === null ? "Pending" : `${session.score}%`}</Text></Pressable>;
 }
 
 function StateCard({ icon, title, body, colors: c }: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; colors: { surface: string; border: string; accent: string; muted: string; text: string } }) {

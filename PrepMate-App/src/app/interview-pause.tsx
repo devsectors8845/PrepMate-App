@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type Params = { from?: string; role?: string; type?: string; difficulty?: string; duration?: string; language?: string; questionNo?: string; total?: string; elapsed?: string; draft?: string; answeredCount?: string; questionCount?: string; answersJson?: string; skippedCount?: string };
+type Params = { from?: string; role?: string; type?: string; difficulty?: string; duration?: string; language?: string; questionNo?: string; total?: string; elapsed?: string; draft?: string; answeredCount?: string; questionCount?: string; answersJson?: string; skippedCount?: string; sessionId?: string; questionsJson?: string };
 export default function InterviewPauseScreen() {
   const params = useLocalSearchParams<Params>();
   const [fontsLoaded,fontError] = useFonts({Inter_400Regular,Inter_600SemiBold,Inter_700Bold});
@@ -12,7 +12,7 @@ export default function InterviewPauseScreen() {
   const total = params.total || "8";
   const elapsed = Number(params.elapsed || 0);
   const time = `${String(Math.floor(elapsed/60)).padStart(2,"0")}:${String(elapsed%60).padStart(2,"0")}`;
-  const session = {role:params.role || "",type:params.type || "",difficulty:params.difficulty || "",duration:params.duration || "",language:params.language || "",questionNo,total,elapsed:String(elapsed),draft:params.draft || "",answeredCount:params.answeredCount || "0",questionCount:params.questionCount || total,answersJson:params.answersJson || "",skippedCount:params.skippedCount || "0"};
+  const session = {role:params.role || "",type:params.type || "",difficulty:params.difficulty || "",duration:params.duration || "",language:params.language || "",questionNo,total,elapsed:String(elapsed),draft:params.draft || "",answeredCount:params.answeredCount || "0",questionCount:params.questionCount || total,answersJson:params.answersJson || "",skippedCount:params.skippedCount || "0",sessionId:params.sessionId || "",questionsJson:params.questionsJson || ""};
   const resume = () => router.replace({pathname:params.from === "text" ? "/text-interview" as never : "/interview-voice" as never,params:{...session,resume:"true"}} as never);
   const switchToText = () => router.replace({pathname:"/text-interview" as never,params:{...session,from:"pause"}} as never);
   const end = () => Alert.alert("End interview?","Your current session will be finished.",[

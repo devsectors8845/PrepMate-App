@@ -1,3 +1,4 @@
+import { safeBack } from "../navigation/safeBack";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -80,7 +81,7 @@ export default function ProfileScreen() {
       <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back" style={styles.headerButton}>
+          <Pressable onPress={() => safeBack("/home")} accessibilityRole="button" accessibilityLabel="Go back" style={styles.headerButton}>
             <Ionicons name="arrow-back" size={21} color={c.text} />
           </Pressable>
           <Text style={[styles.headerLabel, { color: c.muted }]}>PROFILE</Text>
