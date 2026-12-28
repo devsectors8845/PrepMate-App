@@ -41,3 +41,13 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase Functions local secrets
+/functions/.env
+/functions/.secret.local
+/functions/.env.*
+!/functions/.env.example
+/backend/.env
+/backend/.env.*
+!/backend/.env.example
+/backend/service-account.json

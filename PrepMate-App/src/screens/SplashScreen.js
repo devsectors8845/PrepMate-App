@@ -1,8 +1,8 @@
 // SplashScreen.js — PrepMate (React Native, Android + iOS)
-// Clone of the InterviewPilot splash reference.
+// Clone of the PrepMate splash reference.
 // Only dependency: react-native-svg   →   npm i react-native-svg   (then: cd ios && pod install)
 
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import {
   Animated,
   Easing,
@@ -92,17 +92,6 @@ const Wave = () => {
      C ${0.8 * W} ${(0.34 + dy) * h},
        ${0.92 * W} ${(0.25 + dy) * h},
        ${1.05 * W} ${(0.2 + dy) * h}`;
-
-  // Curve B: does NOT touch the bottom-right corner — it starts a little above it,
-  // so a strip of plain background stays visible underneath. Going left it only
-  // rises a little.
-  const B = `M ${-0.05 * W} ${0.6 * h}
-     C ${0.25 * W} ${0.64 * h},
-       ${0.6 * W} ${0.8 * h},
-       ${0.8 * W} ${0.84 * h}
-     C ${0.9 * W} ${0.86 * h},
-       ${1.0 * W} ${0.86 * h},
-       ${1.05 * W} ${0.86 * h}`;
 
   // Reverse of B, to close the shape between the two curves
   const Brev = `L ${1.05 * W} ${0.86 * h}
@@ -232,7 +221,7 @@ const Logo = ({ size = 104 }) => (
 
 /* ---------- Optional circular loader (off by default, like the reference) ---------- */
 const Loader = ({ size = 38 }) => {
-  const spin = useRef(new Animated.Value(0)).current;
+  const [spin] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -240,7 +229,7 @@ const Loader = ({ size = 38 }) => {
         toValue: 1,
         duration: 1100,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }),
     );
     loop.start();
@@ -291,43 +280,45 @@ const Loader = ({ size = 38 }) => {
 
 /* ---------- Screen ---------- */
 export default function SplashScreen({
-  onFinish,
+  onFinish = null,
   duration = 2800,
   showLoader = false,
+  problem,
+  onRetry,
 }) {
-  const logoScale = useRef(new Animated.Value(0.88)).current;
-  const logoOpacity = useRef(new Animated.Value(0)).current;
-  const textOpacity = useRef(new Animated.Value(0)).current;
-  const textShift = useRef(new Animated.Value(10)).current;
+  const [logoScale] = useState(() => new Animated.Value(0.88));
+  const [logoOpacity] = useState(() => new Animated.Value(0));
+  const [textOpacity] = useState(() => new Animated.Value(0));
+  const [textShift] = useState(() => new Animated.Value(10));
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(logoOpacity, {
         toValue: 1,
         duration: 450,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }),
       Animated.spring(logoScale, {
         toValue: 1,
         friction: 7,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }),
       Animated.timing(textOpacity, {
         toValue: 1,
         duration: 400,
         delay: 200,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }),
       Animated.timing(textShift, {
         toValue: 0,
         duration: 400,
         delay: 200,
-        useNativeDriver: true,
+        useNativeDriver: Platform.OS !== "web",
       }),
     ]).start();
 
-    const t = setTimeout(() => onFinish && onFinish(), duration);
-    return () => clearTimeout(t);
+    const t = onFinish ? setTimeout(onFinish, duration) : undefined;
+    return () => { if (t) clearTimeout(t); };
   }, [duration, onFinish, logoOpacity, logoScale, textOpacity, textShift]);
 
   return (
@@ -355,13 +346,21 @@ export default function SplashScreen({
           }}
         >
           <Text style={styles.title}>PrepMate</Text>
-          <Text style={styles.tagline}>Practice. Improve. Get Hired.</Text>
+          <Text style={styles.tagline}>Practice. Improve. Get hired.</Text>
         </Animated.View>
       </View>
 
       {showLoader && (
         <View style={styles.loader}>
           <Loader />
+        </View>
+      )}
+      {problem && (
+        <View style={styles.problem}>
+          <Text style={styles.problemText}>
+            {problem === "network" ? "Could not connect right now." : problem === "maintenance" ? "PrepMate is temporarily unavailable." : "An update is needed to continue."}
+          </Text>
+          <Text accessibilityRole="button" onPress={onRetry} style={styles.retry}>Try again</Text>
         </View>
       )}
     </View>
@@ -406,6 +405,9 @@ const styles = StyleSheet.create({
     bottom: Platform.OS === "ios" ? 56 : 44,
     alignItems: "center",
   },
+  problem: { position: "absolute", left: 24, right: 24, bottom: 100, alignItems: "center" },
+  problemText: { color: COLORS.textSoft, textAlign: "center", fontSize: 14 },
+  retry: { color: "#C4B5FD", fontSize: 14, fontWeight: "700", padding: 14 },
 });
 
 /* Usage in App.js:
