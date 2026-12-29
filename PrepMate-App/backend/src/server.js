@@ -31,19 +31,22 @@ app.use(express.json({ limit: "12mb", strict: true }));
 app.get("/health", (_req, res) =>
   res.json({ ok: true, service: "prepmate-local-backend", port }),
 );
+
 app.use("/api", (req, res, next) => {
   const startedAt = Date.now();
   console.info(`[api] ${req.method} ${req.path} started`);
   const deadline = setTimeout(() => {
     if (!res.headersSent) {
       console.error(`[api] ${req.method} ${req.path} exceeded 110 seconds`);
-      res.status(504).json({
-        error: {
-          code: "deadline-exceeded",
-          message:
-            "The AI backend timed out. Check the backend terminal and retry.",
-        },
-      });
+      res
+        .status(504)
+        .json({
+          error: {
+            code: "deadline-exceeded",
+            message:
+              "The AI backend timed out. Check the backend terminal and retry.",
+          },
+        });
     }
   }, 110_000);
   const finish = () => clearTimeout(deadline);
@@ -110,6 +113,7 @@ api.post(
   handlers.getInterview,
 );
 api.delete("/interview/history", handlers.deleteInterviewHistory);
+
 api.get("/usage", async (req, res, next) => {
   try {
     const dateKey = new Date().toISOString().slice(0, 10);
@@ -132,6 +136,8 @@ api.get("/usage", async (req, res, next) => {
     next(error);
   }
 });
+
+// This must stay above "/interview/:sessionId"
 api.get("/interview/history", async (req, res, next) => {
   try {
     const [history, sessions] = await Promise.all([
@@ -141,7 +147,6 @@ api.get("/interview/history", async (req, res, next) => {
         .get(),
       admin.database().ref(`interviews/${req.firebaseUser.uid}`).get(),
     ]);
-    const savedHistory = history.val() || {};
     const reports = [];
     sessions.forEach((child) => {
       const session = child.val() || {};
@@ -153,19 +158,17 @@ api.get("/interview/history", async (req, res, next) => {
         settings: session.settings || {},
       });
     });
-    res.json({ history: savedHistory, interviews: reports });
+    res.json({ history: history.val() || {}, interviews: reports });
   } catch (error) {
     next(error);
   }
 });
-api.get("/interview/:sessionId", (req, res, next) => {
+
+api.get(["/interview/:sessionId", "/report/:sessionId"], (req, res, next) => {
   req.body = { sessionId: req.params.sessionId };
   return handlers.getInterview(req, res, next);
 });
-api.get("/report/:sessionId", (req, res, next) => {
-  req.body = { sessionId: req.params.sessionId };
-  return handlers.getInterview(req, res, next);
-});
+
 app.use("/api", api);
 
 app.use((error, _req, res, _next) => {

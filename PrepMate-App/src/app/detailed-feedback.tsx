@@ -36,9 +36,11 @@ export default function DetailedFeedbackScreen() {
       let id = params.sessionId;
       if (!id && !entries.length) {
         const history = await getInterviewHistory();
-        id = history.interviews.sort((a, b) => b.createdAt - a.createdAt)[0]?.sessionId;
-        const latest = history.interviews.find((item) => item.sessionId === id);
-        if (active && latest?.settings?.role) setSavedRole(latest.settings.role);
+       const latest = history.interviews
+  .filter((item) => item.status === "completed")
+  .sort((a, b) => b.createdAt - a.createdAt)[0];
+id = latest?.sessionId;
+if (active && latest?.settings?.role) setSavedRole(latest.settings.role);
       }
       if (!id || entries.length) return;
       const saved = await getInterview(id);
@@ -60,7 +62,7 @@ export default function DetailedFeedbackScreen() {
         };
       }));
     };
-    void load().catch(() => undefined);
+   void load().catch((error) => setNotice(error?.message || "Could not load feedback."));
     return () => { active = false; };
   }, [params.sessionId, entries.length]);
   const displayEntries = entries.length ? entries : savedEntries;
