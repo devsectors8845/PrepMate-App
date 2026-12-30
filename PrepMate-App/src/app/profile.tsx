@@ -72,7 +72,7 @@ export default function ProfileScreen() {
       case "Notifications": Alert.alert("Notifications", "Notification preferences will be available soon."); break;
       case "Appearance": setMode(mode === "dark" ? "light" : "dark"); break;
       case "Help & Support": router.push("/account-support" as any); break;
-      case "About App": Alert.alert("About PrepMate", "PrepMate · Career practice"); break;
+      case "About App": router.push("/about-app" as any); break;
     }
   };
 
