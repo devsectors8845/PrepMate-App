@@ -1,14 +1,16 @@
+import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
-import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import { getInterview, getInterviewHistory } from "../services/ai";
 
 type Dimension = { name: string; score?: number; definition?: string };
 type Entry = { question?: string; category?: string; answer?: string; skipped?: boolean; feedback?: string; dimensions?: Dimension[]; strengths?: string[]; improvements?: string[]; evidence?: string[] };
-type Params = { answersJson?: string | string[]; reportStatus?: string; role?: string; type?: string; mode?: string; score?: string; answeredCount?: string };
+type Params = { answersJson?: string | string[]; reportStatus?: string; role?: string; type?: string; mode?: string; score?: string; answeredCount?: string; sessionId?: string };
 const defaultDimensions: Dimension[] = [
   { name: "Relevance", definition: "How directly your answer addresses the question." },
   { name: "Structure", definition: "How clearly your answer is organized." },
@@ -25,13 +27,52 @@ export default function DetailedFeedbackScreen() {
   const params = useLocalSearchParams<Params>();
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_600SemiBold, Inter_700Bold });
   const entries = useMemo(() => parseEntries(params.answersJson), [params.answersJson]);
+  const [savedEntries, setSavedEntries] = useState<Entry[]>([]);
+  const [savedStatus, setSavedStatus] = useState("");
+  const [savedRole, setSavedRole] = useState("");
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      let id = params.sessionId;
+      if (!id && !entries.length) {
+        const history = await getInterviewHistory();
+       const latest = history.interviews
+  .filter((item) => item.status === "completed")
+  .sort((a, b) => b.createdAt - a.createdAt)[0];
+id = latest?.sessionId;
+if (active && latest?.settings?.role) setSavedRole(latest.settings.role);
+      }
+      if (!id || entries.length) return;
+      const saved = await getInterview(id);
+      if (!active) return;
+      setSavedStatus(saved.status === "completed" ? "ready" : saved.status);
+      const questions = new Map(saved.questions.map((question) => [question.id, question]));
+      setSavedEntries(saved.submittedAnswers.map((item) => {
+        const question = questions.get(item.questionId);
+        const evaluation = saved.result?.answers.find((answer) => answer.questionId === item.questionId);
+        return {
+          question: question?.question,
+          category: question?.category,
+          answer: item.answer || evaluation?.candidateAnswer || "",
+          skipped: item.skipped,
+          feedback: evaluation ? `${evaluation.score}/10 · ${evaluation.explanation}` : "",
+          strengths: evaluation?.positivePoints || [],
+          improvements: [...(evaluation?.improvements || []), ...(evaluation?.missingConcepts || []).map((value) => `Missing concept: ${value}`)],
+          evidence: [],
+        };
+      }));
+    };
+   void load().catch((error) => setNotice(error?.message || "Could not load feedback."));
+    return () => { active = false; };
+  }, [params.sessionId, entries.length]);
+  const displayEntries = entries.length ? entries : savedEntries;
   const [index, setIndex] = useState(() => Math.max(0, entries.findIndex((item) => !item.skipped)));
   const [editing, setEditing] = useState(false);
   const [suggestedAnswer, setSuggestedAnswer] = useState("");
   const [notice, setNotice] = useState("");
-  const entry = entries[index];
+  const entry = displayEntries[index];
   const answer = entry?.answer?.trim() ?? "";
-  const status = params.reportStatus || "queued";
+  const status = params.reportStatus || savedStatus || "queued";
   const evaluated = Boolean(entry?.feedback?.trim());
   const pending = ["queued", "finalizing", "delayed"].includes(status) && !evaluated;
   const dimensions = entry?.dimensions?.length ? entry.dimensions : defaultDimensions;
@@ -40,16 +81,16 @@ export default function DetailedFeedbackScreen() {
   return <SafeAreaView style={styles.root}>
     <Stack.Screen options={{ headerShown: false }} /><StatusBar style="light" />
     <View style={styles.header}>
-      <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><MaterialCommunityIcons name="arrow-left" size={23} color="#FFFFFF" /></Pressable>
-      <View style={styles.headerCopy}><Text style={styles.headerTitle}>Detailed Feedback</Text><Text style={styles.headerSub}>{params.role || "Interview practice"}</Text></View>
+      <Pressable onPress={() => safeBack("/home")} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><MaterialCommunityIcons name="arrow-left" size={23} color="#FFFFFF" /></Pressable>
+      <View style={styles.headerCopy}><Text style={styles.headerTitle}>Detailed Feedback</Text><Text style={styles.headerSub}>{params.role || savedRole || "Interview practice"}</Text></View>
       <Pressable onPress={() => Alert.alert("Report feedback", "Issue reports are not connected yet, so nothing will be sent.", [{ text: "OK" }])} style={styles.back} accessibilityRole="button" accessibilityLabel="Report a feedback issue"><MaterialCommunityIcons name="flag-outline" size={20} color="#B995FF" /></Pressable>
     </View>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.questionNav}>
-        <View><Text style={styles.eyebrow}>QUESTION {entries.length ? index + 1 : 0} OF {entries.length}</Text><Text style={styles.category}>{entry?.category || "Category not assigned"}</Text></View>
+        <View><Text style={styles.eyebrow}>QUESTION {displayEntries.length ? index + 1 : 0} OF {displayEntries.length}</Text><Text style={styles.category}>{entry?.category || "Category not assigned"}</Text></View>
         <View style={styles.navButtons}>
           <Pressable onPress={() => { setIndex((value) => Math.max(0, value - 1)); setEditing(false); setNotice(""); }} disabled={index <= 0} accessibilityRole="button" accessibilityLabel="Previous answer" style={[styles.navButton, index <= 0 && styles.disabled]}><MaterialCommunityIcons name="chevron-left" size={21} color="#FFFFFF" /></Pressable>
-          <Pressable onPress={() => { setIndex((value) => Math.min(entries.length - 1, value + 1)); setEditing(false); setNotice(""); }} disabled={index >= entries.length - 1} accessibilityRole="button" accessibilityLabel="Next answer" style={[styles.navButton, index >= entries.length - 1 && styles.disabled]}><MaterialCommunityIcons name="chevron-right" size={21} color="#FFFFFF" /></Pressable>
+          <Pressable onPress={() => { setIndex((value) => Math.min(displayEntries.length - 1, value + 1)); setEditing(false); setNotice(""); }} disabled={index >= displayEntries.length - 1} accessibilityRole="button" accessibilityLabel="Next answer" style={[styles.navButton, index >= displayEntries.length - 1 && styles.disabled]}><MaterialCommunityIcons name="chevron-right" size={21} color="#FFFFFF" /></Pressable>
         </View>
       </View>
 
@@ -73,7 +114,7 @@ export default function DetailedFeedbackScreen() {
         {evaluated && entry.improvements?.length ? <FeedbackPoints title="Ways to improve" items={entry.improvements} icon="arrow-up-circle-outline" color="#B995FF" /> : null}
       </> : <View style={styles.emptyState}><MaterialCommunityIcons name="text-box-search-outline" size={28} color="#B995FF" /><Text style={styles.emptyTitle}>No answer details available</Text><Text style={styles.emptyBody}>The interview did not include answer-level transcript data for this session.</Text></View>}
       {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
-      <View style={styles.footerNav}><Pressable disabled={index <= 0} onPress={() => setIndex((value) => Math.max(0, value - 1))} style={[styles.footerButton, index <= 0 && styles.disabled]}><MaterialCommunityIcons name="arrow-left" size={16} color="#D8D2F0" /><Text style={styles.footerText}>Previous</Text></Pressable><Text style={styles.aiNote}>AI practice feedback</Text><Pressable disabled={index >= entries.length - 1} onPress={() => setIndex((value) => Math.min(entries.length - 1, value + 1))} style={[styles.footerButton, index >= entries.length - 1 && styles.disabled]}><Text style={styles.footerText}>Next</Text><MaterialCommunityIcons name="arrow-right" size={16} color="#D8D2F0" /></Pressable></View>
+      <View style={styles.footerNav}><Pressable disabled={index <= 0} onPress={() => setIndex((value) => Math.max(0, value - 1))} style={[styles.footerButton, index <= 0 && styles.disabled]}><MaterialCommunityIcons name="arrow-left" size={16} color="#D8D2F0" /><Text style={styles.footerText}>Previous</Text></Pressable><Text style={styles.aiNote}>AI practice feedback</Text><Pressable disabled={index >= displayEntries.length - 1} onPress={() => setIndex((value) => Math.min(displayEntries.length - 1, value + 1))} style={[styles.footerButton, index >= displayEntries.length - 1 && styles.disabled]}><Text style={styles.footerText}>Next</Text><MaterialCommunityIcons name="arrow-right" size={16} color="#D8D2F0" /></Pressable></View>
     </ScrollView>
   </SafeAreaView>;
 }

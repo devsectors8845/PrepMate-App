@@ -1,5 +1,7 @@
 import type { ImageSourcePropType } from "react-native";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import type { ImageRef } from "expo-image";
+import { Image } from "expo-image";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAppTheme } from "../theme/AppTheme";
 
@@ -18,7 +20,7 @@ export function BrandLockup({ compact = false }: { compact?: boolean }) {
 type IntroFlowProps = {
   title: string;
   description: string;
-  image: ImageSourcePropType;
+  image: ImageSourcePropType | ImageRef;
   step: number;
   buttonLabel: string;
   onNext: () => void;
@@ -49,7 +51,7 @@ export function IntroFlow({ title, description, image, step, buttonLabel, onNext
         <Text style={[styles.description, { color: c.muted }]}>{description}</Text>
       </View>
       <View style={styles.illustrationStage}>
-        <Image source={image} resizeMode="contain" style={styles.illustration} accessibilityIgnoresInvertColors />
+        <Image source={image as never} contentFit="contain" transition={0} style={styles.illustration} accessibilityIgnoresInvertColors />
       </View>
       <View style={styles.footer}>
         <View style={styles.pagination} accessibilityLabel={`Onboarding page ${step} of 3`}>

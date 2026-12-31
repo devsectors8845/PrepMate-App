@@ -1,3 +1,4 @@
+import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   Inter_400Regular,
@@ -137,7 +138,7 @@ export default function InterviewSetupScreen() {
         >
           <View style={styles.header}>
             <Pressable
-              onPress={() => router.back()}
+              onPress={() => safeBack("/home")}
               accessibilityRole="button"
               accessibilityLabel="Go back"
               style={styles.back}

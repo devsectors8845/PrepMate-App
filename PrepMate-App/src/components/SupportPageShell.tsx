@@ -1,5 +1,5 @@
+import { safeBack } from "../navigation/safeBack";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
 import { PropsWithChildren } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,7 +13,7 @@ export function SupportPageShell({ title, subtitle, children }: PropsWithChildre
       <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}>
+          <Pressable onPress={() => safeBack("/profile")} accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}>
             <Ionicons name="arrow-back" size={21} color={c.text} />
           </Pressable>
           <View style={styles.heading}><Text style={[styles.title, { color: c.text }]}>{title}</Text><Text style={[styles.subtitle, { color: c.muted }]}>{subtitle}</Text></View>

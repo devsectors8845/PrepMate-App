@@ -1,0 +1,26 @@
+{
+  "name": "prepmate-local-backend",
+  "private": true,
+  "version": "1.0.0",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "lint": "node --check src/server.js && node --check src/handlers.js && node --check src/auth.js && node --check src/firebase-admin.js && node --check src/validation.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "axios": "^1.23.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "firebase-admin": "^14.7.0",
+    "helmet": "^8.3.1",
+    "mammoth": "^1.13.1",
+    "pdf-parse": "^2.4.5"
+  }
+}

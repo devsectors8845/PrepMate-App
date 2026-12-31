@@ -1,3 +1,4 @@
+import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { get, ref, set } from "firebase/database";
@@ -14,6 +15,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth, rtdb } from "../../firebaseConfig";
+import { analyzeResume } from "../services/ai";
 
 type Claim = { value: string; evidence?: string; confidence?: string };
 type Suggestion = { text: string; evidence?: string; uncertainty?: string };
@@ -36,6 +38,16 @@ type ResumeRecord = {
   createdAt?: number;
 };
 type Status = "processing" | "ready" | "partial" | "unsupported" | "failed" | "stale";
+
+function withTimeout<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), milliseconds);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
 
 function claim(value?: Claim | string): Claim | undefined {
   if (typeof value === "string") return value ? { value } : undefined;
@@ -63,7 +75,7 @@ function Accordion({ title, items, emptyText }: { title: string; items: Claim[];
 const statusCopy: Record<Status, { title: string; detail: string; color: string }> = {
   processing: { title: "Processing resume", detail: "Reading the uploaded file…", color: "#37C8E7" },
   ready: { title: "Analysis ready", detail: "Extracted facts and improvement suggestions are shown separately.", color: "#20D6A1" },
-  partial: { title: "Partial extraction", detail: "Your CV is saved. Text extraction is not available yet, so no claims or score are shown.", color: "#F0B75A" },
+  partial: { title: "CV saved", detail: "Your CV and job description will be analyzed together on the next step.", color: "#F0B75A" },
   unsupported: { title: "Unsupported layout", detail: "We couldn't read this document layout. Try uploading a text based PDF or Word file.", color: "#F0B75A" },
   failed: { title: "Analysis failed", detail: "Your CV remains saved. You can replace it and try again.", color: "#FF7388" },
   stale: { title: "Resume has changed", detail: "This analysis belongs to an older resume. Re-analyze your latest file to refresh it.", color: "#F0B75A" },
@@ -78,6 +90,8 @@ export default function ResumeAnalysisScreen() {
   const [roleEdit, setRoleEdit] = useState("");
   const [experienceEdit, setExperienceEdit] = useState("");
   const [saving, setSaving] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
   const analysis = record?.analysis ?? record?.extracted;
   const summary = analysis?.summary;
   const role = claim(summary?.role);
@@ -93,10 +107,10 @@ export default function ResumeAnalysisScreen() {
         return;
       }
       try {
-        const [resumeSnapshot, latestSnapshot] = await Promise.all([
+        const [resumeSnapshot, latestSnapshot] = await withTimeout(Promise.all([
           get(ref(rtdb, `users/${uid}/resumes/${resumeId}/metadata`)),
           get(ref(rtdb, `users/${uid}/latestResumeId`)),
-        ]);
+        ]), 20_000, "Loading your saved CV timed out. Check your Firebase Realtime Database connection and access, then retry.");
         if (!active) return;
         if (!resumeSnapshot.exists()) { setStatus("failed"); setLoading(false); return; }
         const resumeData = resumeSnapshot.val() as ResumeRecord;
@@ -104,15 +118,30 @@ export default function ResumeAnalysisScreen() {
         setRoleEdit(resumeData.userCorrections?.role ?? claim(resumeData.analysis?.summary?.role ?? resumeData.extracted?.summary?.role)?.value ?? "");
         setExperienceEdit(resumeData.userCorrections?.experience ?? claim(resumeData.analysis?.summary?.experience ?? resumeData.extracted?.summary?.experience)?.value ?? "");
         const latestResumeId = latestSnapshot.val() as string | null;
-        setStatus(latestResumeId && latestResumeId !== resumeId ? "stale" : ((resumeData.analysisStatus as Status) || "partial"));
+        const latest = latestResumeId && latestResumeId !== resumeId;
+        setStatus(latest ? "stale" : ((resumeData.analysisStatus as Status) || "partial"));
         setLoading(false);
-      } catch {
-        if (active) { setStatus("failed"); setLoading(false); }
+        if (latest || (resumeData.analysisStatus === "ready" && resumeData.analysis?.summary)) return;
+        if (active) { setAnalysisError(""); setStatus("processing"); }
+        const result = await analyzeResume({ resumeId });
+        if (!active) return;
+        const analyzedResume = result.resume as Analysis;
+        const analyzedRecord = { ...resumeData, analysisStatus: "ready", analysisVersion: 4, analysis: analyzedResume, extracted: analyzedResume, suggestions: analyzedResume.suggestions } as ResumeRecord;
+        setRecord(analyzedRecord);
+        setRoleEdit(claim(analyzedResume.summary?.role)?.value ?? "");
+        setExperienceEdit(claim(analyzedResume.summary?.experience)?.value ?? "");
+        setStatus("ready");
+      } catch (error) {
+        if (active) {
+          setAnalysisError(error instanceof Error ? error.message : "Could not load your saved CV. Check your connection and retry.");
+          setStatus("failed");
+          setLoading(false);
+        }
       }
     };
     void load();
     return () => { active = false; };
-  }, [resumeId, uid]);
+  }, [resumeId, retryKey, uid]);
 
   const saveCorrections = async () => {
     if (!uid || !resumeId || saving) return;
@@ -139,7 +168,7 @@ export default function ResumeAnalysisScreen() {
     <SafeAreaView style={styles.root}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Go back">
+        <Pressable onPress={() => safeBack("/resume")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Go back">
           <MaterialCommunityIcons name="chevron-left" size={27} color="#FFFFFF" />
         </Pressable>
         <Text style={styles.headerTitle}>CV Analysis</Text>
@@ -152,7 +181,7 @@ export default function ResumeAnalysisScreen() {
           {loading ? <ActivityIndicator size="small" color={currentStatus.color} /> : <View style={[styles.statusDot, { backgroundColor: currentStatus.color }]} />}
           <View style={styles.statusCopy}>
             <Text style={[styles.statusTitle, { color: currentStatus.color }]}>{loading ? "Loading analysis" : currentStatus.title}</Text>
-            <Text style={styles.statusDetail}>{loading ? "Loading your saved CV details…" : currentStatus.detail}</Text>
+            <Text style={styles.statusDetail}>{loading ? "Loading your saved CV details…" : analysisError || currentStatus.detail}</Text>
           </View>
         </View>
 
@@ -204,8 +233,16 @@ export default function ResumeAnalysisScreen() {
           )) : <Text style={styles.emptyText}>Suggestions will appear after a real CV analysis is connected. No recommendations have been invented.</Text>}
         </View>
 
-        <Pressable onPress={() => router.replace("/resume" as never)} style={styles.reanalyzeButton} accessibilityRole="button">
-          <Text style={styles.reanalyzeText}>{status === "ready" ? "Re-analyze after replacing CV" : "Upload or replace CV"}</Text>
+        <Pressable onPress={() => {
+          if (status === "failed" || status === "partial") {
+            setAnalysisError("");
+            setStatus("processing");
+            setRetryKey((value) => value + 1);
+          } else {
+            router.replace("/resume" as never);
+          }
+        }} style={styles.reanalyzeButton} accessibilityRole="button">
+          <Text style={styles.reanalyzeText}>{status === "ready" ? "Re-analyze after replacing CV" : status === "failed" || status === "partial" ? "Retry CV analysis" : "Upload or replace CV"}</Text>
           <MaterialCommunityIcons name="arrow-right" size={19} color="#FFFFFF" />
         </Pressable>
         <Pressable onPress={() => router.push("/job-description" as never)} style={styles.continueButton} accessibilityRole="button">

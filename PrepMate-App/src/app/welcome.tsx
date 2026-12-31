@@ -1,10 +1,12 @@
-﻿import {
+import {
   Inter_400Regular,
   Inter_600SemiBold,
   Inter_700Bold,
   useFonts,
 } from "@expo-google-fonts/inter";
 import { router } from "expo-router";
+import { useEffect } from "react";
+import { preloadOnboardingImages } from "../components/onboardingImages";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandLockup } from "../components/IntroFlow";
@@ -12,6 +14,10 @@ import { useAppTheme } from "../theme/AppTheme";
 
 export default function Welcome() {
   const { mode, colors: c, setMode } = useAppTheme();
+  useEffect(() => {
+    void preloadOnboardingImages();
+  }, []);
+
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_600SemiBold,
@@ -79,7 +85,7 @@ export default function Welcome() {
             pressed && styles.pressed,
           ]}
         >
-          <Text style={styles.primaryText}>Get Started →</Text>
+          <Text style={styles.primaryText}>{"Get Started \u2192"}</Text>
         </Pressable>
         <Pressable
           onPress={() => router.push("/login" as any)}

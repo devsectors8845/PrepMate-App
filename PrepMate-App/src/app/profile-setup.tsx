@@ -8,6 +8,9 @@ import { auth } from "../../firebaseConfig";
 import { BrandLockup } from "../components/IntroFlow";
 import { useAppTheme } from "../theme/AppTheme";
 
+const PROFILE_KEY = "prepmate.profile.v1";
+const getProfileKey = (uid: string) => `${PROFILE_KEY}.${uid}`;
+
 const EXPERIENCE = ["Student", "0-2 years", "3-5 years", "6+ years"];
 const SKILLS = ["Communication", "Leadership", "Problem solving", "Teamwork", "Project management", "Data analysis"];
 const LANGUAGES = ["English", "Urdu", "Arabic", "Other"];
@@ -32,7 +35,7 @@ export default function ProfileSetup() {
 
   useEffect(() => {
     let active = true;
-    AsyncStorage.getItem("prepmate.profile.v1").then((value) => {
+    Promise.resolve(auth.currentUser ? AsyncStorage.getItem(getProfileKey(auth.currentUser.uid)) : null).then((value) => {
       if (!active || !value) return;
       try {
         const saved = JSON.parse(value) as { name?: string; role?: string; industry?: string; experience?: string; skills?: string[]; language?: string; goal?: string; history?: string; notSure?: boolean };
@@ -54,7 +57,11 @@ export default function ProfileSetup() {
     setError("");
     try {
       const profile = { name: name.trim(), role: notSure ? "" : role.trim(), industry: industry.trim(), experience, skills, language, goal: goal.trim(), history: history.trim(), notSure };
-      await AsyncStorage.setItem("prepmate.profile.v1", JSON.stringify(profile));
+      if (auth.currentUser) {
+        await AsyncStorage.setItem(getProfileKey(auth.currentUser.uid), JSON.stringify(profile));
+      } else {
+        throw new Error("Sign in is required to save your profile.");
+      }
       if (auth.currentUser && name.trim()) {
         await updateProfile(auth.currentUser, { displayName: name.trim() });
       }

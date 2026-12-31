@@ -1,3 +1,4 @@
+import { safeBack } from "../navigation/safeBack";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { Stack, router } from "expo-router";
@@ -125,7 +126,7 @@ export default function JobDescriptionScreen() {
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" bounces={false}>
           <View style={styles.header}>
-            <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Go back" style={styles.headerSide}>
+            <Pressable onPress={() => safeBack("/resume-analysis")} accessibilityRole="button" accessibilityLabel="Go back" style={styles.headerSide}>
               <MaterialCommunityIcons name="chevron-left" size={28} color="#FFFFFF" />
             </Pressable>
             <Text style={styles.title}>Add Job Description</Text>

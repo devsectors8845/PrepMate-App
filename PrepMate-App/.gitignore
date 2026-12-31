@@ -3,6 +3,14 @@
 # dependencies
 node_modules/
 
+# Root env file
+.env
+
+# Firebase key files
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+
 # Expo
 .expo/
 dist/
@@ -41,3 +49,13 @@ example
 # generated native folders
 /ios
 /android
+
+# Firebase Functions local secrets
+/functions/.env
+/functions/.secret.local
+/functions/.env.*
+!/functions/.env.example
+/backend/.env
+/backend/.env.*
+!/backend/.env.example
+/backend/service-account.json

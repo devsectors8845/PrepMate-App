@@ -1,3 +1,4 @@
+import { safeBack } from "../navigation/safeBack";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { Stack, router } from "expo-router";
@@ -7,10 +8,10 @@ import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { auth, rtdb } from "../../firebaseConfig";
+import { analyzeResume } from "../services/ai";
 
 const acceptedTypes = [
   "application/pdf",
-  "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
 
@@ -119,6 +120,12 @@ export default function ResumeScreen() {
         },
         latestResumeId: resumeRef.key,
       });
+      setUploadProgress(80);
+      try {
+        await analyzeResume({ resumeId: resumeRef.key });
+      } catch {
+        // The analysis screen retries and shows a user-facing error if the backend is unavailable.
+      }
       setUploadProgress(100);
       router.push({ pathname: "/resume-analysis", params: { resumeId: resumeRef.key } });
     } catch (error) {
@@ -141,7 +148,7 @@ export default function ResumeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
-            onPress={() => router.back()}
+            onPress={() => safeBack("/home")}
             style={styles.backButton}
           >
             <MaterialCommunityIcons
@@ -155,12 +162,12 @@ export default function ResumeScreen() {
         </View>
 
         <Text style={styles.title}>My Resume</Text>
-        <Text style={styles.subtitle}>Upload or manage your CV</Text>
+        <Text style={styles.subtitle}>Your CV is analyzed with Gemini after upload.</Text>
 
         <Pressable
           onPress={() => void chooseFile()}
           accessibilityRole="button"
-          accessibilityLabel="Tap to upload a PDF, DOC, or DOCX resume"
+            accessibilityLabel="Tap to upload a PDF or DOCX resume"
           style={({ pressed }) => [styles.dropZone, pressed && styles.pressed]}
         >
           <MaterialCommunityIcons
@@ -169,7 +176,7 @@ export default function ResumeScreen() {
             color="#F5F2FF"
           />
           <Text style={styles.dropTitle}>Tap to upload</Text>
-          <Text style={styles.dropHint}>(PDF, DOC, DOCX)</Text>
+          <Text style={styles.dropHint}>(PDF, DOCX)</Text>
         </Pressable>
 
         {file ? (
@@ -211,7 +218,7 @@ export default function ResumeScreen() {
             ]}
           >
             <Text style={styles.uploadText}>
-              {busy ? `Uploading${uploadProgress ? ` ${uploadProgress}%` : "..."}` : "Analyse Resume"}
+              {busy ? uploadProgress >= 80 ? "Analyzing CV..." : `Uploading${uploadProgress ? ` ${uploadProgress}%` : "..."}` : "Analyse Resume"}
             </Text>
             {!busy ? (
               <MaterialCommunityIcons
