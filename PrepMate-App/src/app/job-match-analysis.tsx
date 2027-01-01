@@ -1,3 +1,4 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -8,7 +9,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -26,6 +26,7 @@ type JobRecord = {
   requiredSkills?: string[];
   responsibilities?: string[];
   flags?: Record<string, unknown>;
+  aiAnalysis?: { resumeId?: string; result?: PreparedAnalysis; updatedAt?: number };
 };
 type ResumeMetadata = { extracted?: { skills?: Claim[] } };
 type Profile = { role?: string; experience?: string; skills?: string[]; history?: string };
@@ -53,6 +54,7 @@ export default function JobMatchAnalysisScreen() {
   const [job, setJob] = useState<JobRecord | null>(null);
   const [profile, setProfile] = useState<Profile>({});
   const [resumeMetadata, setResumeMetadata] = useState<ResumeMetadata | null>(null);
+  const [currentResumeId, setCurrentResumeId] = useState("");
   const [analysis, setAnalysis] = useState<PreparedAnalysis | null>(null);
   const [analysisError, setAnalysisError] = useState("");
   const [analysisStage, setAnalysisStage] = useState("Loading your saved CV and job description…");
@@ -79,6 +81,7 @@ export default function JobMatchAnalysisScreen() {
         }
         setProfile(profileData);
         const currentResumeId = latestResumeSnapshot.val() as string | null;
+        setCurrentResumeId(currentResumeId || "");
         let resumeData: ResumeMetadata | null = null;
         if (currentResumeId) {
           const metadataSnapshot = await withTimeout(get(ref(rtdb, `users/${uid}/resumes/${currentResumeId}/metadata`)), 20_000, "Loading your saved CV timed out. Check Firebase Database access and retry.");
@@ -88,6 +91,13 @@ export default function JobMatchAnalysisScreen() {
           }
         }
         if (!currentResumeId) { setState("no-cv"); return; }
+        if (jobData.aiAnalysis?.resumeId === currentResumeId && jobData.aiAnalysis.result) {
+          setAnalysis(jobData.aiAnalysis.result);
+          setResumeMetadata({ ...resumeData, extracted: jobData.aiAnalysis.result.resume as ResumeMetadata["extracted"] });
+          setJob({ ...jobData, title: jobData.aiAnalysis.result.job.title, requiredSkills: jobData.aiAnalysis.result.job.requiredSkills, responsibilities: jobData.aiAnalysis.result.job.responsibilities });
+          setState("ready");
+          return;
+        }
         setAnalysisStage("Sending the saved CV facts and job description to Gemini…");
         const prepared = await withTimeout(analyzePreparation({ resumeId: currentResumeId, jobId }), 125_000, "Gemini comparison timed out after two minutes. Check the backend terminal for the request status, then retry.");
         if (!active) return;
@@ -140,7 +150,7 @@ export default function JobMatchAnalysisScreen() {
 
   const startDetails = () => router.push({
     pathname: "/interview-setup",
-    params: { jobId: jobId ?? "", role: roleName === "Target job" ? profile.role || "" : roleName },
+    params: { jobId: jobId ?? "", resumeId: currentResumeId, role: roleName === "Target job" ? profile.role || "" : roleName },
   });
 
   const handlePrimary = () => {
@@ -175,9 +185,12 @@ export default function JobMatchAnalysisScreen() {
           <MaterialCommunityIcons name="chevron-left" size={27} color="#FFFFFF" />
         </Pressable>
         <Text style={styles.headerTitle}>Job Match Insight</Text>
-        <View style={styles.headerButton} />
+        <View style={styles.headerActions}>
+          <Pressable onPress={() => router.push("/resume" as never)} accessibilityRole="button"><Text style={styles.headerActionText}>Change CV</Text></Pressable>
+          <Pressable onPress={() => router.push("/job-description" as never)} accessibilityRole="button"><Text style={styles.headerActionText}>Change job</Text></Pressable>
+        </View>
       </View>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={[styles.statusBanner, { borderColor: `${banner.color}55` }]}>
           {state === "analyzing" ? <ActivityIndicator color={banner.color} size="small" /> : <View style={[styles.dot, { backgroundColor: banner.color }]} />}
           <View style={styles.bannerCopy}>
@@ -248,7 +261,7 @@ export default function JobMatchAnalysisScreen() {
           <Text style={styles.startText}>{state === "no-job" ? "Add Job Description" : state === "error" ? "Retry Analysis" : state === "no-cv" ? "Continue to Interview Setup" : "Start Details"}</Text>
           <MaterialCommunityIcons name="arrow-right" size={20} color="#FFFFFF" />
         </Pressable>
-      </ScrollView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }
@@ -258,6 +271,8 @@ const styles = StyleSheet.create({
   header: { minHeight: 52, paddingHorizontal: 18, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   headerButton: { width: 34, height: 42, justifyContent: "center" },
   headerTitle: { flex: 1, color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
+  headerActions: { alignItems: "flex-end", gap: 5, minWidth: 72 },
+  headerActionText: { color: "#C9A8FF", fontSize: 10, fontWeight: "700" },
   content: { paddingHorizontal: 18, paddingTop: 7, paddingBottom: 26, gap: 13 },
   statusBanner: { flexDirection: "row", gap: 10, alignItems: "center", borderRadius: 14, borderWidth: 1, backgroundColor: "#101027", padding: 12 },
   dot: { width: 9, height: 9, borderRadius: 5 },

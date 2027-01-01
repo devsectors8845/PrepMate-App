@@ -82,7 +82,7 @@ export function analyzeResume(input: { resumeId: string; allowGroq?: boolean }) 
   return callApi<{ resume: PreparedAnalysis["resume"]; provider: string; model?: string; analyzedAt?: number; cached: boolean }>("POST", "/cv/analyze", input);
 }
 
-export function generateInterview(input: { role: string; type: string; difficulty: string; duration: string; questionCount: number; jobId?: string; allowGroq?: boolean }) {
+export function generateInterview(input: { role: string; type: string; difficulty: string; duration: string; questionCount: number; mode?: string; resumeId?: string; jobId?: string; forceNew?: boolean; allowGroq?: boolean }) {
   return callApi<{ sessionId: string; questions: InterviewQuestion[] }>("POST", "/interview/generate", input, 90_000);
 }
 
@@ -90,11 +90,18 @@ export function evaluateInterview(input: { sessionId: string; answers: { questio
   return callApi<InterviewResult>("POST", "/interview/evaluate", input, 120_000);
 }
 
-export function getInterview(sessionId: string) {
-  return callApi<{ sessionId: string; status: string; questions: InterviewQuestion[]; result: InterviewResult | null; submittedAnswers: { questionId: string; answer: string; skipped: boolean }[] }>("POST", "/interview/get", { sessionId });
+export type InterviewAnswerDraft = { questionId: string; answer: string; skipped: boolean };
+export type InterviewProgress = { questionNo: number; elapsedSeconds: number; answeredCount: number; skippedCount: number; answers: InterviewAnswerDraft[]; draft: string; updatedAt: number };
+
+export function saveInterviewProgress(input: { sessionId: string; questionNo: number; elapsedSeconds: number; answers: InterviewAnswerDraft[]; draft: string }) {
+  return callApi<{ saved: boolean; progress: InterviewProgress }>("POST", "/interview/progress", input);
 }
 
-export type InterviewHistoryItem = { sessionId: string; status: string; createdAt: number; result: InterviewResult | null; settings: { role?: string; mode?: string; duration?: string } };
+export function getInterview(sessionId: string) {
+  return callApi<{ sessionId: string; status: string; questions: InterviewQuestion[]; result: InterviewResult | null; submittedAnswers: InterviewAnswerDraft[]; progress: InterviewProgress | null }>("POST", "/interview/get", { sessionId });
+}
+
+export type InterviewHistoryItem = { sessionId: string; status: string; createdAt: number; result: InterviewResult | null; progress?: InterviewProgress | null; settings: { role?: string; type?: string; difficulty?: string; mode?: string; duration?: string; questionCount?: number; resumeId?: string; jobId?: string } };
 
 export function getInterviewHistory() {
   return callApi<{ history: Record<string, unknown>; interviews: InterviewHistoryItem[] }>("GET", "/interview/history");

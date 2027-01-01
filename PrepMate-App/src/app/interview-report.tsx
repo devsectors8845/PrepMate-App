@@ -1,10 +1,11 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { evaluateInterview, getInterview } from "../services/ai";
 
@@ -65,7 +66,7 @@ export default function InterviewReportScreen() {
     </View>
     <View style={styles.tabs}>{(["Overview","Questions","Tips"] as Tab[]).map((item) => <Pressable key={item} onPress={() => setTab(item)} style={[styles.tab,tab === item && styles.activeTab]} accessibilityRole="button"><Text style={[styles.tabText,tab === item && styles.activeTabText]}>{item}</Text></Pressable>)}</View>
     {status === "failed" ? <View style={styles.stateBanner}><MaterialCommunityIcons name="alert-circle-outline" size={20} color="#FF8798"/><Text style={styles.stateText}>The report could not be loaded.</Text><Pressable disabled={retrying} onPress={() => void retryEvaluation()}><Text style={styles.retryText}>{retrying ? "Retrying…" : "Retry"}</Text></Pressable></View> : !reportReady ? <View style={styles.stateBanner}><MaterialCommunityIcons name="clock-outline" size={20} color="#B995FF"/><Text style={styles.stateText}>{status === "delayed" ? "The report is delayed. You can check again later." : status === "finalizing" ? "Finalizing your interview report…" : "Your report is queued. Feedback will appear when it is ready."}</Text></View> : null}
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <KeyboardScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       {tab === "Overview" ? <View style={styles.section}>
         <View style={styles.scoreRow}><View style={styles.scoreCircle}><Text style={styles.score}>{score === null ? "—" : score}</Text><Text style={styles.scoreOut}>/100</Text></View><View style={styles.scoreCopy}><Text style={styles.scoreHeading}>{score === null ? "Feedback overview" : score >= 80 ? "Strong work!" : "Keep practicing"}</Text><Text style={styles.body}>{report?.summary || (score === null ? "A score will appear when your detailed report is ready." : "Your score is an AI generated practice estimate based on the answers in this report.")}</Text>{report ? <Text style={styles.body}>Technical {report.technicalScore} · Communication {report.communicationScore} · Problem solving {report.problemSolvingScore} · Completeness {report.completenessScore}</Text> : null}</View></View>
         <FeedbackList title="Strengths" icon="check-circle" items={strengths} empty="Strengths will appear when report feedback is ready."/>
@@ -80,7 +81,7 @@ export default function InterviewReportScreen() {
         </View>) : <EmptyCard text={reportReady ? "No question details are available in this report." : "Question feedback will appear here when your report is ready."}/>}
       </View> : null}
       {tab === "Tips" ? <View style={styles.section}>{tips.length ? tips.map((tip,index) => <View key={index} style={styles.tipCard}><Text style={styles.tipNumber}>{String(index+1).padStart(2,"0")}</Text><Text style={styles.tipText}>{tip}</Text></View>) : <EmptyCard text={reportReady ? "No next-step tips are available in this report." : "Personalized next steps will appear when your report is ready."}/>}</View> : null}
-    </ScrollView>
+    </KeyboardScrollView>
   </SafeAreaView>;
 }
 function FeedbackList({title,icon,items,empty}:{title:string;icon:"check-circle"|"arrow-up-circle";items:string[];empty:string}) {

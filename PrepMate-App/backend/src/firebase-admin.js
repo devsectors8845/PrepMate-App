@@ -1,27 +1,24 @@
-const fs = require("node:fs");
-const path = require("node:path");
+const { Buffer } = require("node:buffer");
 const {
-  applicationDefault,
   cert,
   getApps,
   initializeApp,
 } = require("firebase-admin/app");
 
 if (!getApps().length) {
-  const servicePath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
-  const serviceFile = servicePath
-    ? path.resolve(__dirname, "..", servicePath)
-    : null;
-  if (serviceFile && !fs.existsSync(serviceFile)) {
-    throw new Error(
-      `Firebase service-account file is missing: ${serviceFile}. Put the JSON key from your existing Firebase project at this path.`,
-    );
+  const serviceAccountBase64 = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
+  let credential;
+  if (serviceAccountBase64) {
+    try {
+      credential = cert(
+        JSON.parse(Buffer.from(serviceAccountBase64, "base64").toString("utf8")),
+      );
+    } catch {
+      throw new Error("FIREBASE_SERVICE_ACCOUNT_BASE64 must contain a valid encoded Firebase service account JSON.");
+    }
   }
-  const credential = serviceFile
-    ? cert(JSON.parse(fs.readFileSync(serviceFile, "utf8")))
-    : applicationDefault();
   initializeApp({
-    credential,
+    ...(credential ? { credential } : {}),
     projectId: process.env.FIREBASE_PROJECT_ID,
     databaseURL: process.env.FIREBASE_DATABASE_URL,
   });

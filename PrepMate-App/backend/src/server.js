@@ -1,11 +1,10 @@
 require("node:dns").setDefaultResultOrder("ipv4first");
 const path = require("node:path");
-require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
+require("dotenv").config({ path: path.resolve(process.cwd(), ".env") });
 
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
-const { rateLimit } = require("express-rate-limit");
 const admin = require("./firebase-admin");
 const { requireFirebaseUser } = require("./auth");
 const { validateBody } = require("./validation");
@@ -27,7 +26,8 @@ app.use(
       : true,
   }),
 );
-app.use(express.json({ limit: "12mb", strict: true }));
+// Leave room for request metadata under Vercel's 4.5 MB platform limit.
+app.use(express.json({ limit: "4mb", strict: true }));
 app.get("/health", (_req, res) =>
   res.json({ ok: true, service: "prepmate-local-backend", port }),
 );
@@ -37,7 +37,7 @@ app.use("/api", (req, res, next) => {
   console.info(`[api] ${req.method} ${req.path} started`);
   const deadline = setTimeout(() => {
     if (!res.headersSent) {
-      console.error(`[api] ${req.method} ${req.path} exceeded 110 seconds`);
+      console.error(`[api] ${req.method} ${req.path} exceeded 280 seconds`);
       res
         .status(504)
         .json({
@@ -48,7 +48,7 @@ app.use("/api", (req, res, next) => {
           },
         });
     }
-  }, 110_000);
+  }, 280_000);
   const finish = () => clearTimeout(deadline);
   res.once("finish", () => {
     finish();
@@ -60,22 +60,37 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-const userRateLimit = rateLimit({
-  windowMs: 60_000,
-  limit: requestsPerMinute,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  keyGenerator: (req) => req.firebaseUser.uid,
-  message: {
-    error: {
-      code: "resource-exhausted",
-      message: "Too many AI requests. Please wait a minute and try again.",
-    },
-  },
-});
+// Persist the per-user minute window in RTDB so limits apply across Vercel
+// instances and cold starts instead of depending on process memory.
+async function persistentUserRateLimit(req, res, next) {
+  try {
+    const timestampsRef = admin
+      .database()
+      .ref(`aiUsage/${req.firebaseUser.uid}/rateLimitTimestamps`);
+    const now = Date.now();
+    const result = await timestampsRef.transaction((value) => {
+      const recent = (Array.isArray(value) ? value : []).filter(
+        (timestamp) => Number(timestamp) > now - 60_000,
+      );
+      if (recent.length >= requestsPerMinute) return;
+      return [...recent, now];
+    });
+    if (!result.committed) {
+      return res.status(429).json({
+        error: {
+          code: "resource-exhausted",
+          message: "Too many AI requests. Please wait a minute and try again.",
+        },
+      });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
 
 const api = express.Router();
-api.use(requireFirebaseUser, userRateLimit);
+api.use(requireFirebaseUser, persistentUserRateLimit);
 api.post(
   ["/cv/analyze", "/resume/analyze"],
   validateBody({ requiredStrings: ["resumeId"], maxStringLength: 128 }),
@@ -98,6 +113,11 @@ api.post(
   "/interview/evaluate",
   validateBody({ requiredStrings: ["sessionId"], arrayFields: ["answers"] }),
   handlers.evaluateInterview,
+);
+api.post(
+  "/interview/progress",
+  validateBody({ requiredStrings: ["sessionId"], maxStringLength: 128 }),
+  handlers.saveInterviewProgress,
 );
 api.post(
   "/voice/transcribe",
@@ -156,6 +176,7 @@ api.get("/interview/history", async (req, res, next) => {
         createdAt: session.createdAt,
         result: session.result || null,
         settings: session.settings || {},
+        progress: session.progress || null,
       });
     });
     res.json({ history: history.val() || {}, interviews: reports });
@@ -205,4 +226,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app };
+module.exports = app;

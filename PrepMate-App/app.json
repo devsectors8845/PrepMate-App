@@ -52,8 +52,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow PrepMate to access your photos so you can choose a profile picture.",
-          "microphonePermission": false
+          "photosPermission": "Allow PrepMate to access your photos so you can choose a profile picture."
         }
       ],
       [

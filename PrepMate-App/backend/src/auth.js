@@ -16,9 +16,9 @@ async function requireFirebaseUser(req, res, next) {
   } catch (error) {
     const code = typeof error?.code === "string" ? error.code : "unknown";
     const projectId = process.env.FIREBASE_PROJECT_ID || "unset";
-    console.warn(`[auth] Firebase ID token verification failed (${code}; 
-      console.error('[auth detail]', error);
-      project ${projectId})`);
+    console.warn(
+      `[auth] Firebase ID token verification failed (${code}; project ${projectId})`,
+    );
     return res.status(401).json({
       error: {
         code: "unauthenticated",

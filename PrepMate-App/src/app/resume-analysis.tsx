@@ -1,3 +1,4 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Stack, router, useLocalSearchParams } from "expo-router";
@@ -7,7 +8,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -176,7 +176,7 @@ export default function ResumeAnalysisScreen() {
           <MaterialCommunityIcons name="refresh" size={21} color="#D7D5EA" />
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={[styles.statusBanner, { borderColor: `${currentStatus.color}55` }]}>
           {loading ? <ActivityIndicator size="small" color={currentStatus.color} /> : <View style={[styles.statusDot, { backgroundColor: currentStatus.color }]} />}
           <View style={styles.statusCopy}>
@@ -249,7 +249,7 @@ export default function ResumeAnalysisScreen() {
           <Text style={styles.reanalyzeText}>Continue to Job Description</Text>
           <MaterialCommunityIcons name="arrow-right" size={19} color="#FFFFFF" />
         </Pressable>
-      </ScrollView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }

@@ -17,13 +17,13 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://prepmate-backend.onrender.com/api"
+        "EXPO_PUBLIC_API_BASE_URL": "https://backend-khaki-alpha-67.vercel.app/api"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://prepmate-backend.onrender.com/api"
+        "EXPO_PUBLIC_API_BASE_URL": "https://backend-khaki-alpha-67.vercel.app/api"
       }
     }
   },

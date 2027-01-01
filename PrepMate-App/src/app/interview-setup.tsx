@@ -1,3 +1,4 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
@@ -11,10 +12,7 @@ import { StatusBar } from "expo-status-bar";
 import { useState } from "react";
 import {
   Alert,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -37,7 +35,7 @@ const labels: Record<OptionKey, string> = {
 };
 
 export default function InterviewSetupScreen() {
-  const { role: initialRole } = useLocalSearchParams<{ role?: string }>();
+  const { role: initialRole, jobId, resumeId, forceNew } = useLocalSearchParams<{ role?: string; jobId?: string; resumeId?: string; forceNew?: string }>();
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_600SemiBold,
@@ -117,6 +115,9 @@ export default function InterviewSetupScreen() {
         mode: "Voice",
         language: "English",
         questionCount: duration.startsWith("15") ? "3" : duration.startsWith("30") ? "5" : "8",
+        jobId: jobId || "",
+        resumeId: resumeId || "",
+        forceNew: forceNew || "false",
       },
     });
   };
@@ -127,11 +128,7 @@ export default function InterviewSetupScreen() {
     <SafeAreaView style={styles.root}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="light" />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <ScrollView
+      <KeyboardScrollView
           contentContainerStyle={styles.screen}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -172,6 +169,11 @@ export default function InterviewSetupScreen() {
           {renderSelect("duration")}
           {renderSelect("difficulty")}
 
+          <View style={styles.contextActions}>
+            <Pressable onPress={() => router.push("/resume" as never)} accessibilityRole="button"><Text style={styles.contextAction}>Change CV</Text></Pressable>
+            <Pressable onPress={() => router.push("/job-description" as never)} accessibilityRole="button"><Text style={styles.contextAction}>{jobId ? "Change job" : "Add job description"}</Text></Pressable>
+          </View>
+
           <Pressable
             onPress={start}
             style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
@@ -179,15 +181,13 @@ export default function InterviewSetupScreen() {
           >
             <Text style={styles.primaryText}>Start Preparation →</Text>
           </Pressable>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#07061C" },
-  flex: { flex: 1 },
   screen: {
     flexGrow: 1,
     paddingHorizontal: 22,
@@ -261,4 +261,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
   },
   pressed: { opacity: 0.82 },
+  contextActions: { flexDirection: "row", justifyContent: "center", gap: 24 },
+  contextAction: { color: "#C9A8FF", fontFamily: "Inter_600SemiBold", fontSize: 12 },
 });
