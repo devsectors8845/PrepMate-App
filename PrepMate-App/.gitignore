@@ -3,6 +3,14 @@
 # dependencies
 node_modules/
 
+# Root env file
+.env
+
+# Firebase key files
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+
 # Expo
 .expo/
 dist/

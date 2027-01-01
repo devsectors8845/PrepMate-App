@@ -1,3 +1,4 @@
+import KeyboardScrollView from "../KeyboardScrollView";
 import { useEffect, useState } from "react";
 import {
   createUserWithEmailAndPassword,
@@ -13,10 +14,9 @@ import {
 import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
-  KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -230,11 +230,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
     <SafeAreaView style={styles.root}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar style="light" />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <ScrollView
+      <KeyboardScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -328,9 +324,13 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
               (busy || pressed) && styles.dim,
             ]}
           >
-            <Text style={styles.submitText}>
-              {busy ? "Please wait…" : isSignup ? "Sign Up  →" : "Sign In  →"}
-            </Text>
+            {busy ? (
+              <ActivityIndicator size="small" color={COLORS.text} />
+            ) : (
+              <Text style={styles.submitText}>
+                {isSignup ? "Sign Up  →" : "Sign In  →"}
+              </Text>
+            )}
           </Pressable>
 
           <View style={styles.divider}>
@@ -384,8 +384,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
               </Text>
             </Pressable>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }
@@ -421,7 +420,6 @@ function Field({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.background },
-  flex: { flex: 1 },
   scroll: { flexGrow: 1, paddingHorizontal: 28, paddingVertical: 16 },
   spacer: { flex: 1, minHeight: 16 },
   screenLabel: {

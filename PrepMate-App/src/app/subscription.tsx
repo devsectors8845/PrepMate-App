@@ -1,7 +1,8 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
+import { Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAppTheme } from "../theme/AppTheme";
 
@@ -24,7 +25,7 @@ export default function SubscriptionScreen() {
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={["top", "left", "right"]}>
       <StatusBar barStyle="light-content" />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Pressable onPress={() => safeBack("/profile")} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
             <Ionicons name="arrow-back" size={21} color={c.text} />
@@ -75,7 +76,7 @@ export default function SubscriptionScreen() {
         </Pressable>
 
         <Text style={[styles.legal, { color: c.muted }]}>By subscribing, you agree to our <Text style={{ color: c.text }}>Terms of Use</Text> and <Text style={{ color: c.text }}>Privacy Policy</Text>.</Text>
-      </ScrollView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }

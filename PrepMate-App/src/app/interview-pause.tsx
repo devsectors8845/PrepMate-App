@@ -30,6 +30,10 @@ export default function InterviewPauseScreen() {
         <Text style={styles.detail}>Your answer is saved. A long pause may end the session.</Text>
         <Pressable onPress={resume} style={styles.primary} accessibilityRole="button"><Text style={styles.primaryText}>Resume Interview</Text></Pressable>
         <Pressable onPress={switchToText} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Switch to text mode</Text></Pressable>
+        <View style={styles.contextActions}>
+          <Pressable onPress={() => router.push("/resume" as never)} accessibilityRole="button"><Text style={styles.contextAction}>Change CV</Text></Pressable>
+          <Pressable onPress={() => router.push("/job-description" as never)} accessibilityRole="button"><Text style={styles.contextAction}>Change job</Text></Pressable>
+        </View>
         <Pressable onPress={end} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>End Interview</Text></Pressable>
       </View>
     </View>
@@ -48,4 +52,6 @@ const styles=StyleSheet.create({
  primaryText:{color:"#FFFFFF",fontFamily:"Inter_700Bold",fontSize:12},
  secondary:{height:39,borderRadius:13,borderWidth:1,borderColor:"#5B42A7",alignItems:"center",justifyContent:"center"},
  secondaryText:{color:"#FFFFFF",fontFamily:"Inter_600SemiBold",fontSize:12},
+ contextActions:{flexDirection:"row",justifyContent:"center",gap:22,paddingVertical:2},
+ contextAction:{color:"#C9A8FF",fontFamily:"Inter_600SemiBold",fontSize:11},
 });

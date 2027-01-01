@@ -1,3 +1,4 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
@@ -6,10 +7,8 @@ import { push, ref, update } from "firebase/database";
 import { useState } from "react";
 import {
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -123,8 +122,7 @@ export default function JobDescriptionScreen() {
   return (
     <SafeAreaView style={styles.root}>
       <Stack.Screen options={{ headerShown: false }} />
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" bounces={false}>
+      <KeyboardScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled" bounces={false}>
           <View style={styles.header}>
             <Pressable onPress={() => safeBack("/resume-analysis")} accessibilityRole="button" accessibilityLabel="Go back" style={styles.headerSide}>
               <MaterialCommunityIcons name="chevron-left" size={28} color="#FFFFFF" />
@@ -148,6 +146,8 @@ export default function JobDescriptionScreen() {
             style={styles.input}
           />
 
+          <Pressable onPress={() => router.push("/resume" as never)} accessibilityRole="button" style={styles.contextAction}><Text style={styles.contextActionText}>Change CV</Text></Pressable>
+
           <Pressable onPress={() => void chooseJobFile()} accessibilityRole="button" style={({ pressed }) => [styles.fileButton, pressed && styles.pressed]}>
             <MaterialCommunityIcons name="file-upload-outline" size={20} color="#FFFFFF" />
             <Text numberOfLines={1} style={styles.fileButtonText}>{jobFile?.name || "Or upload file"}</Text>
@@ -158,15 +158,13 @@ export default function JobDescriptionScreen() {
             <Text style={styles.continueText}>{saving ? "Saving..." : "Continue"}</Text>
             {!saving ? <MaterialCommunityIcons name="arrow-right" size={23} color="#FFFFFF" /> : null}
           </Pressable>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#050514" },
-  fill: { flex: 1 },
   screen: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 25, paddingBottom: 20 },
   header: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   headerSide: { width: 34, height: 40, justifyContent: "center" },
@@ -178,6 +176,8 @@ const styles = StyleSheet.create({
   fileButtonText: { maxWidth: "88%", color: "#FFFFFF", fontSize: 15, fontWeight: "600" },
   continueButton: { minHeight: 60, marginTop: 20, borderRadius: 16, backgroundColor: "#5922F5", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, shadowColor: "#5A25FF", shadowOpacity: 0.25, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6 },
   continueText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
+  contextAction: { alignItems: "center", paddingVertical: 9 },
+  contextActionText: { color: "#C9A8FF", fontSize: 12, fontWeight: "700" },
   pressed: { opacity: 0.82 },
   disabled: { opacity: 0.65 },
 });

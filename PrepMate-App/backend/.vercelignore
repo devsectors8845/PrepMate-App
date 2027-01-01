@@ -1,0 +1,7 @@
+.env
+.env.local
+.env.*
+!.env.example
+service-account.json
+*service-account*.json
+*firebase-adminsdk*.json

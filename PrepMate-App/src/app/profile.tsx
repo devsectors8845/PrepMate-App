@@ -1,10 +1,11 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { signOut } from "firebase/auth";
 import { useEffect, useState } from "react";
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { auth } from "../../firebaseConfig";
@@ -72,14 +73,14 @@ export default function ProfileScreen() {
       case "Notifications": Alert.alert("Notifications", "Notification preferences will be available soon."); break;
       case "Appearance": setMode(mode === "dark" ? "light" : "dark"); break;
       case "Help & Support": router.push("/account-support" as any); break;
-      case "About App": Alert.alert("About PrepMate", "PrepMate · Career practice"); break;
+      case "About App": router.push("/about-app" as any); break;
     }
   };
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={["top", "left", "right"]}>
       <StatusBar style="light" />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <KeyboardScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Pressable onPress={() => safeBack("/home")} accessibilityRole="button" accessibilityLabel="Go back" style={styles.headerButton}>
             <Ionicons name="arrow-back" size={21} color={c.text} />
@@ -110,7 +111,7 @@ export default function ProfileScreen() {
             </Pressable>
           ))}
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
 
       <View style={[styles.tabBar, { backgroundColor: c.background, borderTopColor: c.border }]}>
         {tabs.map((tab) => {

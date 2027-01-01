@@ -1,9 +1,10 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { getInterview, getInterviewHistory } from "../services/ai";
@@ -30,15 +31,18 @@ export default function DetailedFeedbackScreen() {
   const [savedEntries, setSavedEntries] = useState<Entry[]>([]);
   const [savedStatus, setSavedStatus] = useState("");
   const [savedRole, setSavedRole] = useState("");
+  const [notice, setNotice] = useState("");
   useEffect(() => {
     let active = true;
     const load = async () => {
       let id = params.sessionId;
       if (!id && !entries.length) {
         const history = await getInterviewHistory();
-        id = history.interviews.sort((a, b) => b.createdAt - a.createdAt)[0]?.sessionId;
-        const latest = history.interviews.find((item) => item.sessionId === id);
-        if (active && latest?.settings?.role) setSavedRole(latest.settings.role);
+       const latest = history.interviews
+  .filter((item) => item.status === "completed")
+  .sort((a, b) => b.createdAt - a.createdAt)[0];
+id = latest?.sessionId;
+if (active && latest?.settings?.role) setSavedRole(latest.settings.role);
       }
       if (!id || entries.length) return;
       const saved = await getInterview(id);
@@ -60,14 +64,13 @@ export default function DetailedFeedbackScreen() {
         };
       }));
     };
-    void load().catch(() => undefined);
+   void load().catch((error) => setNotice(error?.message || "Could not load feedback."));
     return () => { active = false; };
   }, [params.sessionId, entries.length]);
   const displayEntries = entries.length ? entries : savedEntries;
   const [index, setIndex] = useState(() => Math.max(0, entries.findIndex((item) => !item.skipped)));
   const [editing, setEditing] = useState(false);
   const [suggestedAnswer, setSuggestedAnswer] = useState("");
-  const [notice, setNotice] = useState("");
   const entry = displayEntries[index];
   const answer = entry?.answer?.trim() ?? "";
   const status = params.reportStatus || savedStatus || "queued";
@@ -83,7 +86,7 @@ export default function DetailedFeedbackScreen() {
       <View style={styles.headerCopy}><Text style={styles.headerTitle}>Detailed Feedback</Text><Text style={styles.headerSub}>{params.role || savedRole || "Interview practice"}</Text></View>
       <Pressable onPress={() => Alert.alert("Report feedback", "Issue reports are not connected yet, so nothing will be sent.", [{ text: "OK" }])} style={styles.back} accessibilityRole="button" accessibilityLabel="Report a feedback issue"><MaterialCommunityIcons name="flag-outline" size={20} color="#B995FF" /></Pressable>
     </View>
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <KeyboardScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.questionNav}>
         <View><Text style={styles.eyebrow}>QUESTION {displayEntries.length ? index + 1 : 0} OF {displayEntries.length}</Text><Text style={styles.category}>{entry?.category || "Category not assigned"}</Text></View>
         <View style={styles.navButtons}>
@@ -113,7 +116,7 @@ export default function DetailedFeedbackScreen() {
       </> : <View style={styles.emptyState}><MaterialCommunityIcons name="text-box-search-outline" size={28} color="#B995FF" /><Text style={styles.emptyTitle}>No answer details available</Text><Text style={styles.emptyBody}>The interview did not include answer-level transcript data for this session.</Text></View>}
       {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
       <View style={styles.footerNav}><Pressable disabled={index <= 0} onPress={() => setIndex((value) => Math.max(0, value - 1))} style={[styles.footerButton, index <= 0 && styles.disabled]}><MaterialCommunityIcons name="arrow-left" size={16} color="#D8D2F0" /><Text style={styles.footerText}>Previous</Text></Pressable><Text style={styles.aiNote}>AI practice feedback</Text><Pressable disabled={index >= displayEntries.length - 1} onPress={() => setIndex((value) => Math.min(displayEntries.length - 1, value + 1))} style={[styles.footerButton, index >= displayEntries.length - 1 && styles.disabled]}><Text style={styles.footerText}>Next</Text><MaterialCommunityIcons name="arrow-right" size={16} color="#D8D2F0" /></Pressable></View>
-    </ScrollView>
+    </KeyboardScrollView>
   </SafeAreaView>;
 }
 

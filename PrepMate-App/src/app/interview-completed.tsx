@@ -5,9 +5,10 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { auth } from "../../firebaseConfig";
 import { savePracticeSession } from "../services/analytics";
-import { evaluateInterview, type InterviewResult } from "../services/ai";
+import { evaluateInterview, getInterview, type InterviewResult } from "../services/ai";
 
 type Params = { role?: string; type?: string; duration?: string; answeredCount?: string; skippedCount?: string; reportStatus?: string; answersJson?: string; questionCount?: string; mode?: string; elapsed?: string; score?: string; rubricVersion?: string; sessionId?: string };
 type SubmittedAnswer = { questionId: string; question: string; answer: string; skipped: boolean; category?: string };
@@ -26,6 +27,7 @@ export default function InterviewCompletedScreen() {
   const [fontsLoaded,fontError] = useFonts({Inter_400Regular,Inter_600SemiBold,Inter_700Bold});
   const [evaluation,setEvaluation] = useState<InterviewResult | null>(null);
   const [evaluationStatus,setEvaluationStatus] = useState<ReportStatus>((params.reportStatus || "queued") as ReportStatus);
+  const [retryKey,setRetryKey] = useState(0);
   const startedEvaluation = useRef("");
   const submitted = useMemo<SubmittedAnswer[]>(() => { try { const value=JSON.parse(params.answersJson || "[]") as unknown; return Array.isArray(value) ? value as SubmittedAnswer[] : []; } catch { return []; } },[params.answersJson]);
   const answered = Number(params.answeredCount || 0);
@@ -38,10 +40,10 @@ export default function InterviewCompletedScreen() {
     if (!interviewId || !submitted.length || startedEvaluation.current === interviewId) return;
     startedEvaluation.current = interviewId;
     setEvaluationStatus("finalizing");
-    void evaluateInterview({ sessionId: interviewId, answers: submitted.map(({ questionId, answer, skipped }) => ({ questionId, answer, skipped })), allowGroq: false })
-      .then((result) => { setEvaluation(result); setEvaluationStatus("ready"); })
+    void getInterview(interviewId).then((saved) => saved.result || evaluateInterview({ sessionId: interviewId, answers: submitted.map(({ questionId, answer, skipped }) => ({ questionId, answer, skipped })), allowGroq: false }))
+      .then((result) => { setEvaluation(result); setEvaluationStatus("ready"); void AsyncStorage.removeItem(`prepmate.interview.v1.${interviewId}`); })
       .catch(() => setEvaluationStatus("failed"));
-  }, [params.sessionId, submitted]);
+  }, [params.sessionId, retryKey, submitted]);
   useEffect(() => {
     if (!sessionId.current) sessionId.current = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const uid = auth.currentUser?.uid;
@@ -90,6 +92,7 @@ export default function InterviewCompletedScreen() {
         <Pressable onPress={openFeedback} disabled={answered < 1} style={[styles.primary,answered < 1 && styles.disabled]} accessibilityRole="button">
           <Text style={styles.primaryText}>View Feedback →</Text>
         </Pressable>
+        {status === "failed" ? <Pressable onPress={() => { startedEvaluation.current = ""; setEvaluationStatus("queued"); setRetryKey((value) => value + 1); }} style={styles.practice} accessibilityRole="button"><Text style={styles.practiceText}>Retry report</Text></Pressable> : null}
         <Pressable onPress={() => router.replace("/interview-setup" as never)} style={styles.practice} accessibilityRole="button"><Text style={styles.practiceText}>Practice Again</Text></Pressable>
         <Pressable onPress={() => router.replace("/home" as never)} style={styles.home} accessibilityRole="button"><Text style={styles.homeText}>Home</Text></Pressable>
         {answered < 1 ? <Text style={styles.lockHint}>Submit an answer to unlock your report.</Text> : null}

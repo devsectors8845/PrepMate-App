@@ -1,3 +1,4 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
@@ -6,11 +7,11 @@ import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, use
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { generateInterview } from "../services/ai";
 
-type Params = { role?: string; type?: string; difficulty?: string; duration?: string; mode?: string; language?: string; questionCount?: string; jobId?: string };
+type Params = { role?: string; type?: string; difficulty?: string; duration?: string; mode?: string; language?: string; questionCount?: string; jobId?: string; resumeId?: string; forceNew?: string };
 const bars = [12, 20, 30, 22, 38, 26, 44, 25, 34, 20, 30, 16, 22, 12, 8];
 
 export default function InterviewPreparationScreen() {
@@ -19,6 +20,7 @@ export default function InterviewPreparationScreen() {
   const [mode, setMode] = useState(params.mode === "Text" ? "Text" : "Voice");
   const [micState, setMicState] = useState<"idle" | "testing" | "passed" | "failed">("idle");
   const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
   const heardVoice = useRef(false);
   const recorder = useAudioRecorder({ ...RecordingPresets.LOW_QUALITY, isMeteringEnabled: true, directory: "cache" });
   const recorderState = useAudioRecorderState(recorder, 150);
@@ -74,10 +76,11 @@ export default function InterviewPreparationScreen() {
     const begin = () => { void (async () => {
       setStarting(true);
       try {
-        const generated = await generateInterview({ role, type: interviewType, difficulty, duration, questionCount: Number(questionCount), jobId: params.jobId || undefined, allowGroq: false });
+        const generated = await generateInterview({ role, type: interviewType, difficulty, duration, questionCount: Number(questionCount), mode, resumeId: params.resumeId || undefined, jobId: params.jobId || undefined, forceNew: params.forceNew === "true", allowGroq: false });
         router.push({ pathname: nextRoute as never, params: { role, type: interviewType, difficulty, duration, mode, language, questionCount: String(generated.questions.length), jobId: params.jobId ?? "", sessionId: generated.sessionId, questionsJson: JSON.stringify(generated.questions) } } as never);
       } catch (error) {
         const detail = error instanceof Error ? error.message : "Please try again. Your preparation is saved.";
+        setStartError(detail);
         if (Platform.OS === "web" && typeof window !== "undefined") window.alert(`Could not start interview\n\n${detail}`);
         else Alert.alert("Could not start interview", detail);
       } finally { setStarting(false); }
@@ -106,7 +109,7 @@ export default function InterviewPreparationScreen() {
         <Text style={styles.title}>Get Ready!</Text>
         <View style={styles.back} />
       </View>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.summary}>
           <SummaryRow label="Role" value={role} />
           <SummaryRow label="Type" value={interviewType} />
@@ -141,12 +144,18 @@ export default function InterviewPreparationScreen() {
             <Pressable onPress={() => setMode("Voice")} style={styles.switchButton} accessibilityRole="button"><Text style={styles.switchText}>Use Voice instead</Text></Pressable>
           </View>
         )}
-      </ScrollView>
+      </KeyboardScrollView>
       <View style={styles.footer}>
+        {startError ? <Text style={styles.error}>{startError} You can retry or switch to Text mode.</Text> : null}
         {mode === "Voice" && micState !== "passed" ? <Text style={styles.testing}>Test your microphone before starting, or switch to Text mode.</Text> : null}
         <Pressable onPress={startInterview} disabled={starting || (mode === "Voice" && micState !== "passed")} style={({ pressed }) => [styles.primary, (starting || (mode === "Voice" && micState !== "passed")) && styles.disabled, pressed && styles.pressed]} accessibilityRole="button">
           <Text style={styles.primaryText}>{starting ? "Preparing questions…" : "Start Interview →"}</Text>
         </Pressable>
+        {mode === "Voice" ? <Pressable onPress={() => { setMode("Text"); setMicState("idle"); }} style={styles.editButton} accessibilityRole="button"><Text style={styles.editText}>Switch to Text mode</Text></Pressable> : null}
+        <View style={styles.contextActions}>
+          <Pressable onPress={() => router.push("/resume" as never)} accessibilityRole="button"><Text style={styles.editText}>Change CV</Text></Pressable>
+          <Pressable onPress={() => router.push("/job-description" as never)} accessibilityRole="button"><Text style={styles.editText}>Change job</Text></Pressable>
+        </View>
         <Pressable onPress={() => safeBack("/interview-setup")} style={styles.editButton} accessibilityRole="button"><Text style={styles.editText}>Edit Setup</Text></Pressable>
       </View>
     </SafeAreaView>
@@ -190,5 +199,6 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   editButton: { height: 38, alignItems: "center", justifyContent: "center" },
   editText: { color: "#B995FF", fontFamily: "Inter_600SemiBold", fontSize: 14 },
+  contextActions: { flexDirection: "row", justifyContent: "center", gap: 24 },
   pressed: { opacity: 0.78 },
 });

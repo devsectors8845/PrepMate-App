@@ -2,8 +2,8 @@ import { safeBack } from "../navigation/safeBack";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { Stack, router } from "expo-router";
-import { push, ref, update } from "firebase/database";
-import { useState } from "react";
+import { get, push, ref, update } from "firebase/database";
+import { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -21,6 +21,7 @@ type ResumeFile = {
   mimeType?: string;
   uri: string;
 };
+type SavedResume = { id: string; fileName?: string; fileSize?: number; analysisStatus?: string };
 
 const MAX_CV_BYTES = 7 * 1024 * 1024;
 
@@ -57,6 +58,24 @@ export default function ResumeScreen() {
   const [file, setFile] = useState<ResumeFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [savedResume, setSavedResume] = useState<SavedResume | null>(null);
+  const [loadingSavedResume, setLoadingSavedResume] = useState(Boolean(auth.currentUser));
+
+  useEffect(() => {
+    let active = true;
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    void get(ref(rtdb, `users/${uid}/latestResumeId`)).then(async (snapshot) => {
+      if (!snapshot.exists()) return;
+      const id = String(snapshot.val());
+      const metadata = await get(ref(rtdb, `users/${uid}/resumes/${id}/metadata`));
+      if (active && metadata.exists()) {
+        const value = metadata.val() as Omit<SavedResume, "id">;
+        setSavedResume({ id, ...value });
+      }
+    }).catch(() => undefined).finally(() => { if (active) setLoadingSavedResume(false); });
+    return () => { active = false; };
+  }, []);
 
   const chooseFile = async () => {
     try {
@@ -84,6 +103,10 @@ export default function ResumeScreen() {
       return;
     }
     if (!file) {
+      if (savedResume) {
+        router.push({ pathname: "/resume-analysis", params: { resumeId: savedResume.id } });
+        return;
+      }
       await chooseFile();
       return;
     }
@@ -121,12 +144,16 @@ export default function ResumeScreen() {
         latestResumeId: resumeRef.key,
       });
       setUploadProgress(80);
+      let analysisReady = false;
       try {
         await analyzeResume({ resumeId: resumeRef.key });
+        analysisReady = true;
       } catch {
         // The analysis screen retries and shows a user-facing error if the backend is unavailable.
       }
       setUploadProgress(100);
+      setSavedResume({ id: resumeRef.key, fileName: file.name, fileSize, analysisStatus: analysisReady ? "ready" : "partial" });
+      setFile(null);
       router.push({ pathname: "/resume-analysis", params: { resumeId: resumeRef.key } });
     } catch (error) {
       const detail = error instanceof Error ? error.message : "Unknown upload error";
@@ -162,7 +189,17 @@ export default function ResumeScreen() {
         </View>
 
         <Text style={styles.title}>My Resume</Text>
-        <Text style={styles.subtitle}>Your CV is analyzed with Gemini after upload.</Text>
+        <Text style={styles.subtitle}>Your saved CV is shared with Home and interview practice.</Text>
+
+        {savedResume && !file ? (
+          <View style={styles.fileCard}>
+            <View style={styles.fileIcon}><MaterialCommunityIcons name="file-document-outline" size={27} color="#FFFFFF" /></View>
+            <View style={styles.fileCopy}>
+              <Text numberOfLines={1} style={styles.fileName}>{savedResume.fileName || "Saved CV"}</Text>
+              <Text style={styles.fileSize}>{savedResume.analysisStatus === "ready" ? "Analysis saved" : "CV saved · analysis can be retried"}</Text>
+            </View>
+          </View>
+        ) : null}
 
         <Pressable
           onPress={() => void chooseFile()}
@@ -218,9 +255,9 @@ export default function ResumeScreen() {
             ]}
           >
             <Text style={styles.uploadText}>
-              {busy ? uploadProgress >= 80 ? "Analyzing CV..." : `Uploading${uploadProgress ? ` ${uploadProgress}%` : "..."}` : "Analyse Resume"}
+              {busy ? uploadProgress >= 80 ? "Analyzing CV..." : `Uploading${uploadProgress ? ` ${uploadProgress}%` : "..."}` : file ? "Replace CV" : savedResume ? "Continue with saved CV" : loadingSavedResume ? "Loading saved CV..." : "Choose CV"}
             </Text>
-            {!busy ? (
+            {!busy && !savedResume ? (
               <MaterialCommunityIcons
                 name="arrow-right"
                 size={19}
@@ -228,6 +265,8 @@ export default function ResumeScreen() {
               />
             ) : null}
           </Pressable>
+          {savedResume && !file ? <Pressable onPress={() => router.push({ pathname: "/resume-analysis", params: { resumeId: savedResume.id } })} style={styles.savedAction} accessibilityRole="button"><Text style={styles.savedActionText}>View saved analysis</Text></Pressable> : null}
+          {savedResume && !file ? <Pressable onPress={() => router.push("/job-description" as never)} style={styles.savedAction} accessibilityRole="button"><Text style={styles.savedActionText}>Change job description</Text></Pressable> : null}
         </View>
       </View>
     </SafeAreaView>
@@ -311,6 +350,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   uploadText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  savedAction: { alignItems: "center", paddingVertical: 10 },
+  savedActionText: { color: "#C9A8FF", fontSize: 12, fontWeight: "700" },
   pressed: { opacity: 0.82 },
   disabled: { opacity: 0.65 },
 });

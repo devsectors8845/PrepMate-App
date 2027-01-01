@@ -1,11 +1,10 @@
 require("node:dns").setDefaultResultOrder("ipv4first");
 const path = require("node:path");
-require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
+require("dotenv").config({ path: path.resolve(process.cwd(), ".env") });
 
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
-const { rateLimit } = require("express-rate-limit");
 const admin = require("./firebase-admin");
 const { requireFirebaseUser } = require("./auth");
 const { validateBody } = require("./validation");
@@ -27,25 +26,29 @@ app.use(
       : true,
   }),
 );
-app.use(express.json({ limit: "12mb", strict: true }));
+// Leave room for request metadata under Vercel's 4.5 MB platform limit.
+app.use(express.json({ limit: "4mb", strict: true }));
 app.get("/health", (_req, res) =>
   res.json({ ok: true, service: "prepmate-local-backend", port }),
 );
+
 app.use("/api", (req, res, next) => {
   const startedAt = Date.now();
   console.info(`[api] ${req.method} ${req.path} started`);
   const deadline = setTimeout(() => {
     if (!res.headersSent) {
-      console.error(`[api] ${req.method} ${req.path} exceeded 110 seconds`);
-      res.status(504).json({
-        error: {
-          code: "deadline-exceeded",
-          message:
-            "The AI backend timed out. Check the backend terminal and retry.",
-        },
-      });
+      console.error(`[api] ${req.method} ${req.path} exceeded 280 seconds`);
+      res
+        .status(504)
+        .json({
+          error: {
+            code: "deadline-exceeded",
+            message:
+              "The AI backend timed out. Check the backend terminal and retry.",
+          },
+        });
     }
-  }, 110_000);
+  }, 280_000);
   const finish = () => clearTimeout(deadline);
   res.once("finish", () => {
     finish();
@@ -57,22 +60,37 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-const userRateLimit = rateLimit({
-  windowMs: 60_000,
-  limit: requestsPerMinute,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  keyGenerator: (req) => req.firebaseUser.uid,
-  message: {
-    error: {
-      code: "resource-exhausted",
-      message: "Too many AI requests. Please wait a minute and try again.",
-    },
-  },
-});
+// Persist the per-user minute window in RTDB so limits apply across Vercel
+// instances and cold starts instead of depending on process memory.
+async function persistentUserRateLimit(req, res, next) {
+  try {
+    const timestampsRef = admin
+      .database()
+      .ref(`aiUsage/${req.firebaseUser.uid}/rateLimitTimestamps`);
+    const now = Date.now();
+    const result = await timestampsRef.transaction((value) => {
+      const recent = (Array.isArray(value) ? value : []).filter(
+        (timestamp) => Number(timestamp) > now - 60_000,
+      );
+      if (recent.length >= requestsPerMinute) return;
+      return [...recent, now];
+    });
+    if (!result.committed) {
+      return res.status(429).json({
+        error: {
+          code: "resource-exhausted",
+          message: "Too many AI requests. Please wait a minute and try again.",
+        },
+      });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
 
 const api = express.Router();
-api.use(requireFirebaseUser, userRateLimit);
+api.use(requireFirebaseUser, persistentUserRateLimit);
 api.post(
   ["/cv/analyze", "/resume/analyze"],
   validateBody({ requiredStrings: ["resumeId"], maxStringLength: 128 }),
@@ -97,6 +115,11 @@ api.post(
   handlers.evaluateInterview,
 );
 api.post(
+  "/interview/progress",
+  validateBody({ requiredStrings: ["sessionId"], maxStringLength: 128 }),
+  handlers.saveInterviewProgress,
+);
+api.post(
   "/voice/transcribe",
   validateBody({
     requiredStrings: ["sessionId", "questionId", "audioBase64", "mimeType"],
@@ -110,6 +133,7 @@ api.post(
   handlers.getInterview,
 );
 api.delete("/interview/history", handlers.deleteInterviewHistory);
+
 api.get("/usage", async (req, res, next) => {
   try {
     const dateKey = new Date().toISOString().slice(0, 10);
@@ -132,6 +156,8 @@ api.get("/usage", async (req, res, next) => {
     next(error);
   }
 });
+
+// This must stay above "/interview/:sessionId"
 api.get("/interview/history", async (req, res, next) => {
   try {
     const [history, sessions] = await Promise.all([
@@ -141,7 +167,6 @@ api.get("/interview/history", async (req, res, next) => {
         .get(),
       admin.database().ref(`interviews/${req.firebaseUser.uid}`).get(),
     ]);
-    const savedHistory = history.val() || {};
     const reports = [];
     sessions.forEach((child) => {
       const session = child.val() || {};
@@ -151,21 +176,20 @@ api.get("/interview/history", async (req, res, next) => {
         createdAt: session.createdAt,
         result: session.result || null,
         settings: session.settings || {},
+        progress: session.progress || null,
       });
     });
-    res.json({ history: savedHistory, interviews: reports });
+    res.json({ history: history.val() || {}, interviews: reports });
   } catch (error) {
     next(error);
   }
 });
-api.get("/interview/:sessionId", (req, res, next) => {
+
+api.get(["/interview/:sessionId", "/report/:sessionId"], (req, res, next) => {
   req.body = { sessionId: req.params.sessionId };
   return handlers.getInterview(req, res, next);
 });
-api.get("/report/:sessionId", (req, res, next) => {
-  req.body = { sessionId: req.params.sessionId };
-  return handlers.getInterview(req, res, next);
-});
+
 app.use("/api", api);
 
 app.use((error, _req, res, _next) => {
@@ -202,4 +226,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app };
+module.exports = app;

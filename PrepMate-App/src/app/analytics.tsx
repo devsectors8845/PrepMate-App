@@ -1,8 +1,9 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { auth } from "../../firebaseConfig";
@@ -71,7 +72,7 @@ export default function AnalyticsScreen() {
 
   return <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={["top", "left", "right"]}>
     <StatusBar style="light" />
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <KeyboardScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <Pressable onPress={() => safeBack("/home")} accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}><Ionicons name="arrow-back" size={21} color={c.text} /></Pressable>
         <View style={styles.heading}><Text style={[styles.title, { color: c.text }]}>Your Progress</Text><Text style={[styles.subtitle, { color: c.muted }]}>Small steps add up. Keep building your confidence.</Text></View>
@@ -112,7 +113,7 @@ export default function AnalyticsScreen() {
         <View style={styles.filterRow}>{filters.map((filter) => <Pressable key={filter.key} onPress={() => setHistoryFilter(filter.key)} accessibilityRole="button" accessibilityState={{ selected: historyFilter === filter.key }} style={[styles.filter, { borderColor: historyFilter === filter.key ? c.accent : c.border, backgroundColor: historyFilter === filter.key ? c.elevated : c.surface }]}><Text style={[styles.filterText, { color: historyFilter === filter.key ? c.text : c.muted }]}>{filter.label}</Text></Pressable>)}</View>
         {visibleSessions.length ? visibleSessions.map((item) => <SessionRow key={item.id} session={item} colors={c} />) : <Text style={[styles.noHistory, { color: c.muted }]}>No sessions match this filter.</Text>}
       </> : null}
-    </ScrollView>
+    </KeyboardScrollView>
     <View style={[styles.tabBar, { backgroundColor: c.background, borderTopColor: c.border }]}>
       {tabs.map((tab) => <Pressable key={tab.label} onPress={() => { if (tab.label !== "Analytics") router.push(tab.path as any); }} accessibilityRole="tab" accessibilityState={{ selected: tab.label === "Analytics" }} style={styles.tab}>
         <Ionicons name={tab.icon} size={19} color={tab.label === "Analytics" ? c.accent : c.muted} />

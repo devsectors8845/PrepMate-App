@@ -1,3 +1,4 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { safeBack } from "../navigation/safeBack";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -7,10 +8,7 @@ import { updateProfile } from "firebase/auth";
 import { useCallback, useState } from "react";
 import {
   Image,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -115,8 +113,7 @@ export default function MyProfileScreen() {
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: c.background }]} edges={["top", "left", "right"]}>
       <StatusBar style={"light"} />
-      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <KeyboardScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <Pressable onPress={() => safeBack("/profile")} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
               <Ionicons name="arrow-back" size={21} color={c.text} />
@@ -182,8 +179,7 @@ export default function MyProfileScreen() {
           <Pressable onPress={() => { void save(); }} disabled={saving} accessibilityRole="button" style={({ pressed }) => [styles.saveButton, { backgroundColor: c.accent, opacity: saving ? 0.65 : pressed ? 0.85 : 1 }]}>
             {saving ? <Text style={styles.saveText}>Saving…</Text> : <><Text style={styles.saveText}>Save Changes</Text><Ionicons name="arrow-forward" color="#FFFFFF" size={17} /></>}
           </Pressable>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }

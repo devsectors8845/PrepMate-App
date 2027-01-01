@@ -1,8 +1,9 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, useLocalSearchParams } from "expo-router";
 import { updateProfile } from "firebase/auth";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../firebaseConfig";
 import { BrandLockup } from "../components/IntroFlow";
@@ -75,7 +76,7 @@ export default function ProfileSetup() {
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: c.background }]}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <KeyboardScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.header}><BrandLockup compact /><Text style={[styles.step, { color: c.accent }]}>STEP 1 OF 2</Text></View>
         <View style={[styles.progressTrack, { backgroundColor: c.border }]}><View style={[styles.progressFill, { backgroundColor: c.accent }]} /></View>
         <Text style={[styles.title, { color: c.text }]}>Tell Us About You</Text>
@@ -103,7 +104,7 @@ export default function ProfileSetup() {
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <Pressable disabled={saving} onPress={() => { void save(); }} accessibilityRole="button" style={[styles.primary, { backgroundColor: c.accent, opacity: saving ? 0.65 : 1 }]}><Text style={styles.primaryText}>{saving ? "Saving…" : "Continue"}</Text><Text style={styles.primaryText}>→</Text></Pressable>
         <Pressable disabled={saving} onPress={() => { void save(true); }} accessibilityRole="button" style={styles.skip}><Text style={[styles.skipText, { color: c.muted }]}>Skip optional fields</Text></Pressable>
-      </ScrollView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }

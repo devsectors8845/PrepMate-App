@@ -1,60 +1,58 @@
-# PrepMate local AI backend
+# PrepMate backend
 
-This is a local Node.js/Express API. The mobile app sends Firebase ID tokens to this server. Express verifies each token with Firebase Admin before it reads the signed-in user's records. Firebase Auth and Realtime Database remain in use; only AI requests move from callable Functions to this API. The Gemini key stays in `backend/.env` and is never included in the Expo bundle.
+This is the Express API used by the Expo app. It verifies Firebase ID tokens, reads and writes the signed-in user's Firebase data, and calls Gemini using a server-only API key. The same Express app runs locally with `node src/server.js` and on Vercel as one Node.js function.
 
-## Setup
+## Environment variables
 
-Use Node.js 22 or newer. In PowerShell, from the project root:
+Required in Vercel Production (and Preview if you test preview deployments):
 
-```powershell
-Copy-Item backend/.env.example backend/.env
-Copy-Item C:/path/to/your/firebase-service-account.json backend/service-account.json
-npm install --prefix backend
-```
+- `GEMINI_API_KEY` — Gemini API key.
+- `FIREBASE_SERVICE_ACCOUNT_BASE64` — base64-encoded Firebase Admin service account JSON for this project.
+- `FIREBASE_PROJECT_ID` — Firebase project ID (`prepmate-app-f78c2` for this app).
+- `FIREBASE_DATABASE_URL` — Firebase Realtime Database URL (`https://prepmate-app-f78c2-default-rtdb.firebaseio.com` for this app).
 
-Edit `backend/.env` and replace `GEMINI_API_KEY` with a fresh Google AI Studio key. Keep `FIREBASE_SERVICE_ACCOUNT_PATH=./service-account.json`. The service account JSON comes from the existing Firebase project's Project settings → Service accounts → Generate new private key. It does not require Cloud Functions or a Blaze plan. Keep both files local and private; `.gitignore` excludes them. Never paste the service account JSON or Gemini key into chat or source code.
+Optional settings: `GEMINI_MODEL`, `GEMINI_CV_MODEL`, `GEMINI_TRANSCRIBE_MODEL`, `AI_DATA_PROCESSING_MODE`, `AI_MAX_GLOBAL_REQUESTS_PER_DAY`, `AI_MAX_REQUESTS_PER_USER_PER_DAY`, `AI_MAX_REQUESTS_PER_USER_PER_MINUTE`, and `CORS_ORIGIN`. Defaults are in `.env.example`. Set `CORS_ORIGIN` only when you need to restrict browser clients; the mobile app sends requests directly.
 
-Firebase Admin uses this credential to verify Firebase ID tokens and access Realtime Database. Configure the service account in the same Firebase project as `firebaseConfig.js`. If the key previously used in this project was exposed, revoke it and use a fresh one.
-
-The model ID `gemini-3.5-flash-lite` is verified against the current Gemini model catalog. The database-backed quota tracker caps all users sharing this local backend at 500 Gemini generation requests per day (`AI_MAX_GLOBAL_REQUESTS_PER_DAY`) and each user at 500 per day. It counts only uncached generation calls. A separate 15-request-per-minute Express limit protects each authenticated user. Provider retries can still consume requests when Gemini processes a request but the response fails.
-
-## Start the backend
+For local setup, copy `.env.example` to `.env` and fill in the secret values. To encode the service account file locally in PowerShell, run this command and paste the result directly into the secret variable field in Vercel:
 
 ```powershell
-npm run dev --prefix backend
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\firebase-service-account.json"))
 ```
 
-It listens on `0.0.0.0:5000`. Check `http://localhost:5000/health` in a browser or with `Invoke-RestMethod`.
+Do not commit `.env` or the service account JSON. Never place server keys in `EXPO_PUBLIC_*` variables.
 
-## Configure the Expo app
+## Deploy to Vercel
 
-Copy the root `.env.example` to `.env.local` and set `EXPO_PUBLIC_API_BASE_URL` for the device running the app:
+1. Import the repository into Vercel and set **Root Directory** to `backend`.
+2. Leave the framework preset as Express/Other with no build or output directory override. Vercel detects `src/server.js`; `vercel.json` sets the function duration to 300 seconds.
+3. Add the required environment variables above in Vercel Project Settings → Environment Variables. Add optional settings as needed. Redeploy after saving variables.
+4. Copy the deployed origin (for example, `https://your-project.vercel.app`) and set `EXPO_PUBLIC_API_BASE_URL` to `<origin>/api` in `.env.local` and in both `preview` and `production` profiles in the repository's `eas.json`. Replace the `YOUR-VERCEL-PROJECT` placeholder before building the app.
+5. Verify `GET https://your-project.vercel.app/health` returns `{ "ok": true, ... }`.
+6. Verify `GET https://your-project.vercel.app/api/usage` without an Authorization header returns HTTP 401 with `error.code` equal to `unauthenticated`. Then sign in in the app and try a normal AI request to verify Firebase auth and Gemini access end to end.
 
-| Target | API base URL |
-| --- | --- |
-| Android emulator | `http://10.0.2.2:5000/api` |
-| iOS simulator, web, or same computer | `http://localhost:5000/api` |
-| Physical Android/iPhone | `http://<computer-LAN-IPv4>:5000/api` |
+The Vercel request body limit is 4.5 MB. Express accepts at most 4 MB of JSON, and the inline voice endpoint accepts up to 4,000,000 base64 characters (up to 3 MB decoded audio). CV and job files are uploaded directly to Firebase by the app and are not sent through the Vercel function. The existing CV analysis logic retains its 7 MB file check. The per-user minute limit is stored transactionally in Realtime Database, so it is shared across function instances. Daily AI quotas are also stored in Realtime Database.
 
-For a physical device, both devices must be on the same network and Windows Firewall must allow Node.js on private networks. The base URL is public app configuration, not a secret. Expo inlines `EXPO_PUBLIC_*` values into the app bundle, so do not place the Gemini key there.
+## Run locally
 
-## API
-
-- `POST /api/cv/analyze` — analyze a saved PDF/DOCX CV.
-- `POST /api/job/analyze` and `POST /api/match` — extract job requirements and compare them against saved CV analysis in one Gemini request.
-- `POST /api/interview/generate` — generate all questions for the configured interview in one request.
-- `POST /api/interview/evaluate` — evaluate all submitted answers and create the final report in one request.
-- `POST /api/voice/transcribe` — optional, consent-gated Gemini Transcribe request.
-- `GET /api/interview/:sessionId`, `GET /api/report/:sessionId`, `GET /api/interview/history`, `DELETE /api/interview/history`, and `GET /api/usage`.
-
-All `/api` routes require `Authorization: Bearer <Firebase ID token>`. The server validates ownership using the verified UID and stores interview criteria under a server-only RTDB path.
-
-## Start the frontend
-
-In a second PowerShell window, from the project root:
+Use Node.js 24 or newer locally. Vercel is pinned to Node.js 24.x because its Node.js 26 runtime currently fails while loading the backend's Firebase Auth dependency chain.
 
 ```powershell
-npm start -- --clear
+npm install
+npm run dev
 ```
 
-The Firebase callable Functions code is no longer used by the mobile AI service. The `functions` directory is retained temporarily as legacy source until the local backend is tested with your Firebase service account and Gemini key.
+The API listens on `http://localhost:5000`. Check `http://localhost:5000/health`. For Android emulator, use `http://10.0.2.2:5000/api` as the app's API base URL; for a physical device use this computer's LAN IPv4 address. The mobile app's API base URL is public configuration and is safe to include in the Expo app.
+
+## API routes
+
+All `/api` routes require `Authorization: Bearer <Firebase ID token>`. Existing route paths and response formats are preserved.
+
+- `POST /api/cv/analyze` and `/api/resume/analyze`
+- `POST /api/job/analyze`, `/api/match`, and `/api/resume/match`
+- `POST /api/interview/generate`
+- `POST /api/interview/evaluate`
+- `POST /api/voice/transcribe`
+- `GET /api/interview/:sessionId`, `/api/report/:sessionId`, `/api/interview/history`, and `/api/usage`
+- `DELETE /api/interview/history`
+
+Run backend checks with `npm test` and `npm run lint` from this directory.

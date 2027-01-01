@@ -1,10 +1,12 @@
+import KeyboardScrollView from "../components/KeyboardScrollView";
 import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { saveInterviewProgress } from "../services/ai";
 
 type Params = {role?:string;type?:string;difficulty?:string;duration?:string;language?:string;questionNo?:string;total?:string;elapsed?:string;draft?:string;answersJson?:string;skippedCount?:string;sessionId?:string;questionsJson?:string};
 type InterviewQuestion = {id:string;question:string;category:string;difficulty:string;timeLimitSeconds:number};
@@ -48,8 +50,17 @@ export default function InterviewTextScreen() {
     void AsyncStorage.setItem(progressKey,JSON.stringify({questionNo,answer,entries,skippedCount}));
   },[answer,entries,progressKey,progressLoaded,questionNo,skippedCount]);
 
-  const finish = (nextEntries:Entry[],nextSkipped:number) => { void AsyncStorage.removeItem(progressKey); router.replace({pathname:"/interview-completed" as never,params:{...session,answeredCount:String(nextEntries.filter((item) => !item.skipped).length),skippedCount:String(nextSkipped),reportStatus:nextEntries.some((item) => !item.skipped) ? "queued" : "partial",answersJson:JSON.stringify(nextEntries),mode:"text"}} as never); };
-  const pause = () => router.replace({pathname:"/interview-pause" as never,params:{...session,from:"text",draft:answer,answeredCount:String(entries.filter((item) => !item.skipped).length),skippedCount:String(skippedCount),answersJson:JSON.stringify(entries)}} as never);
+  useEffect(() => {
+    if (!progressLoaded || !params.sessionId) return;
+    const timer = setTimeout(() => {
+      void saveInterviewProgress({ sessionId: params.sessionId || "", questionNo, elapsedSeconds: elapsed, answers: entries, draft: answer }).catch(() => undefined);
+    }, 400);
+    return () => clearTimeout(timer);
+  },[answer,elapsed,entries,params.sessionId,progressLoaded,questionNo]);
+
+  const finish = (nextEntries:Entry[],nextSkipped:number) => { void saveInterviewProgress({ sessionId: params.sessionId || "", questionNo, elapsedSeconds: elapsed, answers: nextEntries, draft: answer }).catch(() => undefined); router.replace({pathname:"/interview-completed" as never,params:{...session,answeredCount:String(nextEntries.filter((item) => !item.skipped).length),skippedCount:String(nextSkipped),reportStatus:nextEntries.some((item) => !item.skipped) ? "queued" : "partial",answersJson:JSON.stringify(nextEntries),mode:"text"}} as never); };
+  const pause = () => { void saveInterviewProgress({ sessionId: params.sessionId || "", questionNo, elapsedSeconds: elapsed, answers: entries, draft: answer }).catch(() => undefined); router.replace({pathname:"/interview-pause" as never,params:{...session,from:"text",draft:answer,answeredCount:String(entries.filter((item) => !item.skipped).length),skippedCount:String(skippedCount),answersJson:JSON.stringify(entries)}} as never); };
+  const changeContext = (path: "/resume" | "/job-description") => { void saveInterviewProgress({ sessionId: params.sessionId || "", questionNo, elapsedSeconds: elapsed, answers: entries, draft: answer }).catch(() => undefined); router.push(path as never); };
   const end = () => Alert.alert("End interview?","Your current session will be finished.",[
     {text:"Keep practicing",style:"cancel"},
     {text:"End interview",style:"destructive",onPress:() => finish(entries,skippedCount)},
@@ -66,17 +77,19 @@ export default function InterviewTextScreen() {
   return <SafeAreaView style={styles.root}>
     <Stack.Screen options={{headerShown:false}}/><StatusBar style="light"/>
     <View style={styles.topline}><Text style={styles.progress}>Question {questionNo} of {total}</Text><View style={styles.topActions}><Pressable onPress={pause}><Text style={styles.topLink}>Pause</Text></Pressable><Text style={styles.topDot}>·</Text><Pressable onPress={end}><Text style={styles.topLink}>End</Text></Pressable></View></View>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <KeyboardScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.questionCard}><Text style={styles.eyebrow}>{currentQuestion?.category || "Interviewer"}</Text><Text style={styles.question}>{question}</Text></View>
+      <View style={styles.contextActions}><Pressable onPress={() => changeContext("/resume")}><Text style={styles.contextText}>Change CV</Text></Pressable><Pressable onPress={() => changeContext("/job-description")}><Text style={styles.contextText}>Change job</Text></Pressable></View>
       <View style={styles.answerCard}><TextInput value={answer} onChangeText={setAnswer} placeholder="Type your answer..." placeholderTextColor="#A3A1BC" multiline maxLength={1500} textAlignVertical="top" style={styles.input} accessibilityLabel="Type your interview answer"/><Text style={styles.counter}>{answer.length} / 1500</Text></View>
       <Pressable onPress={() => setShowPrevious((value) => !value)} style={styles.previousToggle}><Text style={styles.previousLabel}>{showPrevious ? "⌄" : "›"} Previous answers ({entries.filter((item) => !item.skipped).length})</Text></Pressable>
       {showPrevious ? <View style={styles.previousPanel}>{entries.filter((item) => !item.skipped).length ? entries.filter((item) => !item.skipped).map((item,index) => <View key={index} style={styles.previousItem}><Text style={styles.previousQuestion}>{item.question}</Text><Text style={styles.previousAnswer}>{item.answer}</Text></View>) : <Text style={styles.previousAnswer}>Your submitted answers will appear here.</Text>}</View> : null}
-    </ScrollView>
+    </KeyboardScrollView>
     <View style={styles.footer}><Pressable onPress={() => nextQuestion(true)} disabled={!currentQuestion} style={[styles.submit,!currentQuestion && {opacity:0.5}]}><Text style={styles.submitText}>Submit Answer</Text></Pressable><Pressable onPress={() => nextQuestion(false)} disabled={!currentQuestion} style={styles.skip}><Text style={styles.skipText}>Skip question</Text></Pressable><Text style={styles.note}>Skipped questions show in your report.</Text></View>
   </SafeAreaView>;
 }
 const styles=StyleSheet.create({
  root:{flex:1,backgroundColor:"#07061C"},topline:{height:43,paddingHorizontal:20,flexDirection:"row",alignItems:"center",justifyContent:"space-between"},progress:{color:"#D8D4EA",fontFamily:"Inter_400Regular",fontSize:12},topActions:{flexDirection:"row",alignItems:"center",gap:7},topLink:{color:"#B995FF",fontFamily:"Inter_600SemiBold",fontSize:12},topDot:{color:"#77728E"},
+ contextActions:{flexDirection:"row",justifyContent:"center",gap:22,paddingVertical:3},contextText:{color:"#C9A8FF",fontFamily:"Inter_600SemiBold",fontSize:11},
  content:{paddingHorizontal:18,paddingTop:5,paddingBottom:15,gap:9},questionCard:{minHeight:74,borderRadius:16,backgroundColor:"#19183E",paddingHorizontal:14,paddingVertical:12,gap:6},eyebrow:{color:"#C8C4DC",fontFamily:"Inter_400Regular",fontSize:11},question:{color:"#FFF",fontFamily:"Inter_700Bold",fontSize:15,lineHeight:20},
  answerCard:{minHeight:280,backgroundColor:"#19183E",borderRadius:16,paddingHorizontal:14,paddingTop:14,paddingBottom:12,justifyContent:"space-between"},input:{flex:1,minHeight:235,color:"#FFF",fontFamily:"Inter_400Regular",fontSize:13,lineHeight:19,padding:0},counter:{color:"#D8D4EA",fontFamily:"Inter_400Regular",fontSize:11},
  previousToggle:{paddingVertical:5},previousLabel:{color:"#E7E3F4",fontFamily:"Inter_400Regular",fontSize:12},previousPanel:{backgroundColor:"#14132E",borderRadius:12,padding:12,gap:10},previousItem:{gap:4},previousQuestion:{color:"#B995FF",fontFamily:"Inter_600SemiBold",fontSize:11},previousAnswer:{color:"#D8D4EA",fontFamily:"Inter_400Regular",fontSize:12,lineHeight:17},
